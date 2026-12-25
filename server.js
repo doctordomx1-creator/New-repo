@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 const db = require('./db');
@@ -8,13 +9,23 @@ const db = require('./db');
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_TTL = 30 * 24 * 3600 * 1000; // 30 days
 const AVATAR_MAX_CHARS = 300 * 1024;
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(process.env.DB_PATH || path.join(__dirname, 'data', 'ermoto.db')), 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const UPLOAD_TYPES = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+  'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3',
+};
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACH_RE = /^\/uploads\/[a-f0-9]{32}\.(jpg|png|webp|gif|webm|ogg|m4a|mp3)$/;
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 1e6 });
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', express.static(UPLOAD_DIR, { dotfiles: 'deny', index: false, maxAge: '7d' }));
 
 const now = () => Date.now();
 const fail = (res, code, error) => res.status(code).json({ error });
@@ -99,7 +110,10 @@ function toMessage(r) {
     senderId: r.sender_id,
     senderName: r.sender_name,
     senderAvatar: r.sender_avatar || null,
+    kind: r.kind || 'text',
     body: r.deleted ? null : r.body,
+    attachment: r.deleted ? null : r.attachment || null,
+    duration: r.duration || null,
     deleted: !!r.deleted,
     createdAt: r.created_at,
   };
@@ -330,6 +344,18 @@ app.post('/api/conversations', requireAuth, (req, res) => {
   fail(res, 400, 'Invalid conversation type');
 });
 
+// upload an image or voice message (base64 data URL) -> returns public file URL
+app.post('/api/uploads', requireAuth, (req, res) => {
+  const m = /^data:([\w\/+.-]+)(?:;[\w=.,-]+)*;base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.data || ''));
+  if (!m || !UPLOAD_TYPES[m[1]]) return fail(res, 400, 'Ei file type support kore na');
+  const buf = Buffer.from(m[2], 'base64');
+  const limit = m[1].startsWith('audio/') ? AUDIO_MAX_BYTES : IMAGE_MAX_BYTES;
+  if (buf.length > limit) return fail(res, 413, m[1].startsWith('audio/') ? 'Voice 10MB er beshi hobe na' : 'Image 5MB er beshi hobe na');
+  const name = crypto.randomBytes(16).toString('hex') + '.' + UPLOAD_TYPES[m[1]];
+  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+  res.json({ url: '/uploads/' + name });
+});
+
 app.get('/api/conversations/:id/messages', requireAuth, (req, res) => {
   const cid = Number(req.params.id);
   if (!isMember(cid, req.user.id)) return fail(res, 403, 'Ei conversation e tumi nai');
@@ -348,14 +374,30 @@ app.post('/api/conversations/:id/messages', requireAuth, (req, res) => {
   const cid = Number(req.params.id);
   if (!isMember(cid, req.user.id)) return fail(res, 403, 'Ei conversation e tumi nai');
 
+  const kind = req.body.kind || 'text';
+  if (!['text', 'image', 'audio'].includes(kind)) return fail(res, 400, 'Invalid message type');
+
   const body = String(req.body.body ?? '').trim();
-  if (!body) return fail(res, 400, 'Message khali rakha jabe na');
   if (body.length > 4000) return fail(res, 400, 'Message 4000 character er beshi hobe na');
+
+  let attachment = null;
+  let duration = null;
+  if (kind === 'text') {
+    if (!body) return fail(res, 400, 'Message khali rakha jabe na');
+  } else {
+    attachment = String(req.body.attachment || '');
+    if (!ATTACH_RE.test(attachment)) return fail(res, 400, 'Attachment invalid');
+    if (kind === 'image' && !/\.(jpg|png|webp|gif)$/.test(attachment)) return fail(res, 400, 'Image file lagbe');
+    if (kind === 'audio') {
+      if (!/\.(webm|ogg|m4a|mp3)$/.test(attachment)) return fail(res, 400, 'Audio file lagbe');
+      duration = Math.min(Math.max(Math.round(Number(req.body.duration) || 0), 0), 3600);
+    }
+  }
   if (!rateOk(req.user.id)) return fail(res, 429, 'Ektu dhire dhire pathao (10 second e onek message)');
 
   const r = db
-    .prepare('INSERT INTO messages (conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?)')
-    .run(cid, req.user.id, body, now());
+    .prepare('INSERT INTO messages (conversation_id, sender_id, body, kind, attachment, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(cid, req.user.id, body, kind, attachment, duration, now());
   const out = toMessage(db.prepare(`${MSG_SELECT} WHERE m.id = ?`).get(Number(r.lastInsertRowid)));
   io.to(`conv:${cid}`).emit('message:new', out);
   res.json(out);
@@ -375,7 +417,10 @@ app.delete('/api/messages/:id', requireAuth, (req, res) => {
   const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
   if (!m) return fail(res, 404, 'Message paoa jay ni');
   if (m.sender_id !== req.user.id) return fail(res, 403, 'Shudhu nijer message delete korte parba');
-  db.prepare("UPDATE messages SET deleted = 1, body = '' WHERE id = ?").run(m.id);
+  db.prepare("UPDATE messages SET deleted = 1, body = '', attachment = NULL WHERE id = ?").run(m.id);
+  if (m.attachment && ATTACH_RE.test(m.attachment)) {
+    fs.unlink(path.join(UPLOAD_DIR, path.basename(m.attachment)), () => {});
+  }
   io.to(`conv:${m.conversation_id}`).emit('message:deleted', { id: m.id, conversationId: m.conversation_id });
   res.json({ ok: true });
 });

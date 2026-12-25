@@ -56,4 +56,12 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
 `);
 
+// migrations for existing databases (attachments: image / voice message)
+{
+  const cols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  if (!cols.includes('kind')) db.exec("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'");
+  if (!cols.includes('attachment')) db.exec('ALTER TABLE messages ADD COLUMN attachment TEXT');
+  if (!cols.includes('duration')) db.exec('ALTER TABLE messages ADD COLUMN duration INTEGER');
+}
+
 module.exports = db;

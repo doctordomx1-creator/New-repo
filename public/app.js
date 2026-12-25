@@ -17,7 +17,16 @@
     typing: new Map(), // conversationId -> Map(userId -> {name, timer})
     socket: null,
     drafts: {},
+    rec: null, // active voice recording
+    notified: new Set(), // message ids we already showed a notification for
   };
+
+  const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+  const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+  const EMOJIS = ['😀', '😂', '😍', '🥰', '😎', '😊', '😢', '😡', '😘', '🤔',
+    '😅', '🥳', '😴', '🤩', '😜', '🥺', '👍', '👎', '👏', '🙏',
+    '🙌', '💪', '👋', '🤝', '❤️', '🔥', '✨', '💯', '🎉', '🌹',
+    '☕', '🍕', '🍛', '🏍️', '📷', '🎤', '✅', '❌', '🌙', '😇'];
 
   const $ = (sel) => document.querySelector(sel);
 
@@ -49,7 +58,9 @@
   }
 
   function colorFor(seed) {
-    return `hsl(${(Number(seed) * 67) % 360} 55% 42%)`;
+    // violet / pink / blue family so every avatar fits the theme
+    const hues = [262, 292, 322, 340, 200, 230];
+    return `hsl(${hues[Number(seed) % hues.length]} 65% 52%)`;
   }
   function initials(name) {
     const parts = String(name || '?').trim().split(/\s+/).slice(0, 2);
@@ -72,25 +83,58 @@
   }
   function fmtShort(ts) {
     const d = new Date(ts);
-    const today = new Date();
-    if (d.toDateString() === today.toDateString()) return fmtTime(ts);
+    if (d.toDateString() === new Date().toDateString()) return fmtTime(ts);
     return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
   function dayLabel(ts) {
     const d = new Date(ts);
     const today = new Date();
-    const yest = new Date(); yest.setDate(today.getDate() - 1);
+    const yest = new Date();
+    yest.setDate(today.getDate() - 1);
     if (d.toDateString() === today.toDateString()) return 'Aj';
     if (d.toDateString() === yest.toDateString()) return 'Gotokal';
     return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
   }
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
   const dayKey = (ts) => new Date(ts).toDateString();
   const activeConvo = () => state.convos.find((c) => c.id === state.activeId) || null;
+  const logoImg = (cls = '') => h('img', { class: 'logo-img ' + cls, src: '/logo.svg', alt: 'ER Moto' });
 
   function mergeMessages(a, b) {
     const map = new Map();
     for (const m of [...a, ...b]) map.set(m.id, m);
     return [...map.values()].sort((x, y) => x.id - y.id);
+  }
+
+  function readAsDataURL(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(new Error('File pora jacche na'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  // Shrinks a phone photo to max side `maxSide` and returns a JPEG data URL.
+  function compressImage(file, maxSide = 1600) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Ei image ta pora jacche na')); };
+      img.src = url;
+    });
   }
 
   /* ================= api ================= */
@@ -156,7 +200,7 @@
 
     $('#root').replaceChildren(h('div', { class: 'auth-wrap' },
       h('div', { class: 'brand-big' },
-        h('div', { class: 'logo' }, 'ER'),
+        logoImg('big'),
         h('h1', {}, 'ER Moto'),
         h('p', {}, 'Bondhu ar pariwarer shathe real-time chat koro')),
       form));
@@ -173,11 +217,12 @@
 
   function handleSignedOut() {
     if (state.socket) { state.socket.disconnect(); state.socket = null; }
+    stopRecording(false);
     localStorage.removeItem('ermoto_token');
     localStorage.removeItem('ermoto_active');
     Object.assign(state, {
       token: null, me: null, convos: [], activeId: null, messages: [], hasMore: false,
-      online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '',
+      online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '', notified: new Set(),
     });
     document.body.classList.remove('chat-open');
     $('#conn').classList.add('hidden');
@@ -200,12 +245,26 @@
         h('div', { id: 'side-body', class: 'side-body' })),
       h('section', { id: 'chat' })));
 
-    // restore last opened chat after refresh
     const saved = Number(localStorage.getItem('ermoto_active'));
     if (saved && state.convos.some((c) => c.id === saved)) state.activeId = saved;
     refreshSide();
     renderChat();
     if (state.activeId) document.body.classList.add('chat-open');
+  }
+
+  function notifSupported() { return 'Notification' in window; }
+
+  function notifButton() {
+    const granted = notifSupported() && Notification.permission === 'granted';
+    return h('button', {
+      class: 'icon-btn', title: granted ? 'Notification on ache' : 'Notification chalu koro',
+      onclick: async () => {
+        if (!notifSupported()) return toast('Ei browser e notification support nai');
+        if (Notification.permission === 'default') await Notification.requestPermission();
+        toast(Notification.permission === 'granted' ? 'Notification on ache ✔' : 'Browser settings theke notification allow koro');
+        refreshSide();
+      },
+    }, granted ? '🔔' : '🔕');
   }
 
   function refreshSide() {
@@ -216,6 +275,7 @@
         avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 42),
         h('div', { class: 'me-text' }, h('b', {}, state.me.displayName), h('small', {}, '@' + state.me.username))),
       h('div', { class: 'side-actions' },
+        notifButton(),
         h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '👥'),
         h('button', { class: 'icon-btn', title: 'Profile edit', onclick: openProfileModal }, '⚙'))));
 
@@ -239,13 +299,17 @@
     body.replaceChildren(...nodes);
   }
 
+  function previewText(last, c) {
+    if (!last) return 'Message nai';
+    const who = last.senderId === state.me.id ? 'Tumi: ' : (c.type === 'group' ? last.senderName + ': ' : '');
+    if (last.deleted) return who + 'Message delete kora hoyeche';
+    if (last.kind === 'image') return who + '📷 ' + (last.body || 'Photo');
+    if (last.kind === 'audio') return who + '🎤 Voice message';
+    return who + last.body;
+  }
+
   function convoItem(c) {
     const last = c.lastMessage;
-    let preview = 'Message nai';
-    if (last) {
-      const who = last.senderId === state.me.id ? 'Tumi: ' : (c.type === 'group' ? last.senderName + ': ' : '');
-      preview = last.deleted ? who + 'Message delete kora hoyeche' : who + last.body;
-    }
     const isOnline = c.type === 'direct' && state.online.has(c.otherUserId);
     const unread = c.id !== state.activeId ? c.unread : 0;
     return h('button', { class: 'convo' + (c.id === state.activeId ? ' active' : ''), onclick: () => openConvo(c.id) },
@@ -254,7 +318,7 @@
         isOnline ? h('span', { class: 'dot' }) : null),
       h('div', { class: 'convo-text' },
         h('div', { class: 'row' }, h('b', { class: 'name' }, c.title), h('small', { class: 'time' }, last ? fmtShort(last.createdAt) : '')),
-        h('div', { class: 'row' }, h('span', { class: 'preview' }, preview),
+        h('div', { class: 'row' }, h('span', { class: 'preview' }, previewText(last, c)),
           unread ? h('span', { class: 'badge' }, unread > 99 ? '99+' : String(unread)) : null)));
   }
 
@@ -287,7 +351,7 @@
     state.convos = d.conversations;
   }
   async function refreshConvos() {
-    try { await loadConvos(); refreshSide(); renderSubtitle(); } catch { /* ignore, next event will retry */ }
+    try { await loadConvos(); refreshSide(); renderSubtitle(); } catch { /* next event will retry */ }
   }
 
   async function startDirect(userId) {
@@ -307,6 +371,7 @@
 
   function openConvo(id) {
     if (state.activeId === id) { document.body.classList.add('chat-open'); return; }
+    if (state.rec) return toast('Voice pathano ba cancel koro age');
     stopTyping(state.activeId);
     saveDraft();
     state.activeId = id;
@@ -322,6 +387,7 @@
   }
 
   function closeChat() {
+    if (state.rec) return toast('Voice pathano ba cancel koro age');
     stopTyping(state.activeId);
     saveDraft();
     state.activeId = null;
@@ -338,12 +404,13 @@
     const c = activeConvo();
     if (!c) {
       box.replaceChildren(h('div', { class: 'welcome' },
-        h('div', { class: 'logo big' }, 'ER'),
+        logoImg('big'),
         h('h2', {}, 'Welcome, ' + state.me.displayName + '!'),
         h('p', {}, 'Kono chat select koro, othoba search kore notun bondhu khuje message pathao.'),
         h('button', { class: 'btn primary', onclick: openGroupModal }, 'Group toiri koro')));
       return;
     }
+
     const ta = h('textarea', {
       rows: 1, placeholder: 'Message likho...', maxlength: 4000,
       oninput: (e) => { autoGrow(e.target); typingPing(); },
@@ -351,15 +418,34 @@
     });
     ta.value = state.drafts[c.id] || '';
 
+    const fileInput = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: onImagePicked });
+    const emojiPanel = h('div', { class: 'emoji-panel hidden' },
+      EMOJIS.map((em) => h('button', { type: 'button', title: em, onclick: () => insertEmoji(em) }, em)));
     const list = h('div', { id: 'messages', class: 'messages' });
     list.addEventListener('scroll', () => { if (list.scrollTop < 80) loadOlder(); });
+
+    const form = h('form', {
+      id: 'composer', class: 'composer',
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (state.rec) stopRecording(true);
+        else sendMessage(c.id);
+      },
+    },
+      h('button', { type: 'button', class: 'tool', title: 'Photo pathao', onclick: () => fileInput.click() }, '📎'),
+      h('button', { type: 'button', class: 'tool', title: 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, '😊'),
+      ta,
+      h('div', { class: 'rec-info' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00')),
+      h('button', { type: 'button', class: 'tool mic', title: 'Voice message (click chapo shuru, abar chapo pathate)', onclick: () => startRecording(c.id) }, '🎤'),
+      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel', onclick: () => stopRecording(false) }, '✕'),
+      h('button', { class: 'btn primary send', type: 'submit', title: 'Pathao' }, '➤'),
+      fileInput);
 
     box.replaceChildren(
       h('header', { id: 'chat-head', class: 'chat-head' }),
       list,
-      h('form', { id: 'composer', class: 'composer', onsubmit: (e) => { e.preventDefault(); sendMessage(c.id); } },
-        ta,
-        h('button', { class: 'btn primary send', type: 'submit', title: 'Pathao' }, '➤')));
+      emojiPanel,
+      form);
     autoGrow(ta);
     renderHeader();
     renderMessageList();
@@ -415,6 +501,22 @@
     list.replaceChildren(...nodes);
   }
 
+  function contentNode(m) {
+    if (m.deleted) return h('div', { class: 'text' }, 'Ei message ta delete kora hoyeche');
+    if (m.kind === 'image') {
+      return h('div', { class: 'media' },
+        h('a', { href: m.attachment, target: '_blank', rel: 'noopener' },
+          h('img', { src: m.attachment, alt: 'Photo', loading: 'lazy' })),
+        m.body ? h('div', { class: 'text' }, m.body) : null);
+    }
+    if (m.kind === 'audio') {
+      return h('div', { class: 'audio' },
+        h('audio', { controls: true, preload: 'metadata', src: m.attachment }),
+        m.duration ? h('small', { class: 'muted' }, fmtDur(m.duration)) : null);
+    }
+    return h('div', { class: 'text' }, m.body);
+  }
+
   function msgNode(m, prev, isGroup) {
     const mine = m.senderId === state.me.id;
     const sameSender = !!prev && prev.senderId === m.senderId && dayKey(prev.createdAt) === dayKey(m.createdAt);
@@ -425,7 +527,7 @@
         : h('div', { class: 'av-spacer' })) : null,
       h('div', { class: 'bubble' + (m.deleted ? ' deleted' : '') },
         showName ? h('div', { class: 'sender' }, m.senderName) : null,
-        h('div', { class: 'text' }, m.deleted ? 'Ei message ta delete kora hoyeche' : m.body),
+        contentNode(m),
         h('div', { class: 'meta' },
           h('span', {}, fmtTime(m.createdAt)),
           mine && !m.deleted ? h('button', { class: 'del', onclick: () => deleteMessage(m.id) }, 'Delete') : null)));
@@ -471,6 +573,19 @@
     ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
   }
 
+  function insertEmoji(em) {
+    const ta = $('#composer textarea');
+    if (!ta) return;
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? start;
+    ta.value = ta.value.slice(0, start) + em + ta.value.slice(end);
+    const pos = start + em.length;
+    ta.setSelectionRange(pos, pos);
+    ta.focus();
+    autoGrow(ta);
+    typingPing();
+  }
+
   async function sendMessage(cid) {
     const ta = $('#composer textarea');
     if (!ta) return;
@@ -481,7 +596,7 @@
     state.drafts[cid] = '';
     stopTyping(cid);
     try {
-      const m = await api('POST', `/api/conversations/${cid}/messages`, { body });
+      const m = await api('POST', `/api/conversations/${cid}/messages`, { kind: 'text', body });
       onNewMessage(m);
     } catch (e) {
       const again = $('#composer textarea');
@@ -490,16 +605,89 @@
     }
   }
 
-  function onNewMessage(m) {
-    if (m.conversationId === state.activeId && !state.messages.some((x) => x.id === m.id)) {
-      const list = $('#messages');
-      const nearBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 160 : true;
-      state.messages.push(m);
-      renderMessageList();
-      if (list && (nearBottom || m.senderId === state.me.id)) list.scrollTop = list.scrollHeight;
-      if (m.senderId !== state.me.id) markRead();
+  // uploads a data URL, then posts a message that references it
+  async function uploadAndSend(cid, dataUrl, kind, extra = {}) {
+    const up = await api('POST', '/api/uploads', { data: dataUrl });
+    const m = await api('POST', `/api/conversations/${cid}/messages`, {
+      kind,
+      attachment: up.url,
+      duration: extra.duration || null,
+      body: extra.caption || '',
+    });
+    onNewMessage(m);
+  }
+
+  async function onImagePicked(e) {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('Shudhu image pathano jay');
+    const cid = state.activeId;
+    const ta = $('#composer textarea');
+    const caption = (ta && ta.value.trim()) || '';
+    try {
+      toast('Photo pathano hocche...');
+      const dataUrl = await compressImage(f, 1600);
+      if (dataUrl.length * 0.75 > IMAGE_MAX_BYTES) throw new Error('Image khub boro');
+      await uploadAndSend(cid, dataUrl, 'image', { caption });
+      if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
+    } catch (err) { toast(err.message); }
+  }
+
+  /* ----- voice recording ----- */
+  function setRecording(on) {
+    const form = $('#composer');
+    if (form) form.classList.toggle('recording', on);
+    if (!on) { const t = $('#rec-time'); if (t) t.textContent = '0:00'; }
+  }
+
+  async function startRecording(cid) {
+    if (state.rec) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Ei browser e voice record support nai');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return toast('Microphone permission din');
     }
-    refreshConvos();
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+      .find((t) => MediaRecorder.isTypeSupported(t));
+    const rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+    const chunks = [];
+    const r = { rec, stream, chunks, cid, start: Date.now(), send: false, timer: null };
+
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      r.stream.getTracks().forEach((t) => t.stop());
+      clearInterval(r.timer);
+      state.rec = null;
+      setRecording(false);
+      if (!r.send) return;
+      const dur = Math.max(1, Math.round((Date.now() - r.start) / 1000));
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      if (blob.size > AUDIO_MAX_BYTES) return toast('Voice 10MB er beshi hobe na');
+      try {
+        toast('Voice pathano hocche...');
+        await uploadAndSend(r.cid, await readAsDataURL(blob), 'audio', { duration: dur });
+      } catch (e) { toast(e.message); }
+    };
+
+    rec.start(250);
+    state.rec = r;
+    r.timer = setInterval(() => {
+      const el = $('#rec-time');
+      if (el) el.textContent = fmtDur((Date.now() - r.start) / 1000);
+    }, 500);
+    setRecording(true);
+  }
+
+  // send=true -> upload & send; send=false -> discard
+  function stopRecording(send) {
+    const r = state.rec;
+    if (!r) return;
+    r.send = send;
+    if (r.rec.state !== 'inactive') r.rec.stop();
+    else { r.stream.getTracks().forEach((t) => t.stop()); state.rec = null; setRecording(false); }
   }
 
   function markRead() {
@@ -515,6 +703,37 @@
     if (document.visibilityState === 'visible') markRead();
   });
 
+  function notify(m) {
+    if (!notifSupported() || Notification.permission !== 'granted') return;
+    if (!state.me || m.senderId === state.me.id) return;
+    if (document.visibilityState === 'visible' && m.conversationId === state.activeId) return;
+    if (state.notified.has(m.id)) return;
+    state.notified.add(m.id);
+    const c = state.convos.find((x) => x.id === m.conversationId);
+    const title = c ? c.title : m.senderName;
+    let body;
+    if (m.kind === 'image') body = '📷 Photo';
+    else if (m.kind === 'audio') body = '🎤 Voice message';
+    else body = (c && c.type === 'group' ? m.senderName + ': ' : '') + (m.body || '');
+    try {
+      const n = new Notification(title, { body, icon: '/icon-192.png', tag: 'ermoto-' + m.conversationId });
+      n.onclick = () => { window.focus(); openConvo(m.conversationId); n.close(); };
+    } catch { /* some browsers need a service worker; ignore */ }
+  }
+
+  function onNewMessage(m) {
+    if (m.conversationId === state.activeId && !state.messages.some((x) => x.id === m.id)) {
+      const list = $('#messages');
+      const nearBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 160 : true;
+      state.messages.push(m);
+      renderMessageList();
+      if (list && (nearBottom || m.senderId === state.me.id)) list.scrollTop = list.scrollHeight;
+      if (m.senderId !== state.me.id) markRead();
+    }
+    notify(m);
+    refreshConvos();
+  }
+
   async function deleteMessage(id) {
     if (!confirm('Ei message ta delete korbe?')) return;
     try {
@@ -525,7 +744,7 @@
 
   function applyDeleted(id, cid) {
     const m = state.messages.find((x) => x.id === id);
-    if (m) { m.deleted = true; m.body = null; }
+    if (m) { m.deleted = true; m.body = null; m.attachment = null; }
     if (cid === state.activeId) renderMessageList();
     refreshConvos();
   }
@@ -555,7 +774,8 @@
 
   function onTyping({ conversationId, userId, displayName, isTyping }) {
     const m = state.typing.get(conversationId) || new Map();
-    clearTimeout(m.get(userId) && m.get(userId).timer);
+    const prev = m.get(userId);
+    if (prev) clearTimeout(prev.timer);
     if (isTyping) {
       m.set(userId, {
         name: displayName,
@@ -622,8 +842,10 @@
     const root = $('#modal-root');
     if (root) root.replaceChildren();
   }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
-  function resizeImage(file) {
+  // square crop for profile photo
+  function resizeAvatar(file) {
     return new Promise((resolve, reject) => {
       if (!file.type.startsWith('image/')) return reject(new Error('Shudhu image file select koro'));
       const img = new Image();
@@ -660,7 +882,7 @@
       onchange: async (e) => {
         const f = e.target.files[0];
         if (!f) return;
-        try { avatar = await resizeImage(f); drawPreview(); } catch (err) { toast(err.message); }
+        try { avatar = await resizeAvatar(f); drawPreview(); } catch (err) { toast(err.message); }
       },
     });
     nameInput.addEventListener('input', drawPreview);
@@ -794,7 +1016,7 @@
       buildShell();
       connectSocket();
     } catch (e) {
-      if (e.status === 401) return; // handleSignedOut already rendered login
+      if (e.status === 401) return; // handleSignedOut already showed login
       if (e.status === 0 || e.status >= 500) {
         toast(e.message + ' Abar chesta hocche...');
         setTimeout(boot, 3000);
@@ -804,7 +1026,10 @@
     }
   }
 
-  // global safety net
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+
   window.addEventListener('unhandledrejection', (e) => {
     if (e.reason && e.reason.message) toast(e.reason.message);
   });
