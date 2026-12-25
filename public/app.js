@@ -1,24 +1,33 @@
 (() => {
   'use strict';
 
+  /* ================= supabase ================= */
+  const cfg = window.ER_CONFIG || {};
+  const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+  const BUCKET = 'chat-media';
+
   /* ================= state ================= */
   const state = {
-    token: localStorage.getItem('ermoto_token'),
-    me: null,
+    me: null,                 // my profile: {id, username, displayName, bio, avatar, createdAt}
     convos: [],
-    activeId: null,
+    activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
     loadingOlder: false,
     search: '',
     userResults: [],
     searchTimer: null,
-    online: new Set(),
-    typing: new Map(), // conversationId -> Map(userId -> {name, timer})
-    socket: null,
+    online: new Set(),        // user ids online (presence)
+    typing: new Map(),        // conversationId -> Map(userId -> {name, timer})
+    chan: null,               // realtime channel
+    chanReady: false,
+    wasReady: false,
     drafts: {},
-    rec: null, // active voice recording
-    notified: new Set(), // message ids we already showed a notification for
+    rec: null,                // active voice recording
+    notified: new Set(),
+    profiles: new Map(),      // userId -> {displayName, avatar}
   };
 
   const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -58,9 +67,9 @@
   }
 
   function colorFor(seed) {
-    // violet / pink / blue family so every avatar fits the theme
     const hues = [262, 292, 322, 340, 200, 230];
-    return `hsl(${hues[Number(seed) % hues.length]} 65% 52%)`;
+    const n = typeof seed === 'number' ? seed : [...String(seed)].reduce((a, c) => a + c.charCodeAt(0), 0);
+    return `hsl(${hues[n % hues.length]} 65% 52%)`;
   }
   function initials(name) {
     const parts = String(name || '?').trim().split(/\s+/).slice(0, 2);
@@ -71,7 +80,7 @@
       class: 'avatar',
       style: `width:${size}px;height:${size}px;background:${colorFor(seed)};font-size:${Math.round(size * 0.4)}px`,
     });
-    if (avatar) el.append(h('img', { src: avatar, alt: '' }));
+    if (avatar) el.append(h('img', { src: avatar, alt: '', loading: 'lazy' }));
     else el.textContent = initials(name);
     return el;
   }
@@ -109,68 +118,107 @@
     return [...map.values()].sort((x, y) => x.id - y.id);
   }
 
-  function readAsDataURL(blob) {
-    return new Promise((resolve, reject) => {
-      const fr = new FileReader();
-      fr.onload = () => resolve(fr.result);
-      fr.onerror = () => reject(new Error('File pora jacche na'));
-      fr.readAsDataURL(blob);
-    });
+  function randomHex(len = 32) {
+    const bytes = new Uint8Array(len / 2);
+    crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  // Shrinks a phone photo to max side `maxSide` and returns a JPEG data URL.
-  function compressImage(file, maxSide = 1600) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      const url = URL.createObjectURL(file);
-      img.onload = () => {
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * scale);
-        c.height = Math.round(img.height * scale);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        resolve(c.toDataURL('image/jpeg', 0.85));
+  // Turns an error from supabase-js into a friendly message.
+  function fail(error) {
+    const raw = (error && (error.message || error.error_description)) || '';
+    let msg = raw || 'Kichu ekta vul hoyeche';
+    if (/Invalid login credentials/i.test(raw)) msg = 'Username ba password bhul';
+    else if (/already registered|already exists|Database error saving new user|duplicate key/i.test(raw)) msg = 'Ei username ta already ache, arekta din';
+    else if (/at least 6/i.test(raw)) msg = 'Password kompokhe 6 character hote hobe';
+    else if (/Failed to fetch|NetworkError|network/i.test(raw)) msg = 'Internet connection check koro';
+    return new Error(msg);
+  }
+
+  // Storage public URL for a stored path
+  const attachUrl = (path) => (path ? sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : null);
+
+  function toProfile(r) {
+    return {
+      id: r.id,
+      username: r.username,
+      displayName: r.display_name ?? r.displayName,
+      bio: r.bio || '',
+      avatar: r.avatar_url ?? r.avatar ?? null,
+      createdAt: r.created_at ?? r.createdAt,
+    };
+  }
+
+  function cacheProfile(p) {
+    state.profiles.set(p.id, { displayName: p.displayName, avatar: p.avatar });
+  }
+
+  async function ensureProfiles(ids) {
+    const missing = [...new Set(ids)].filter((id) => !state.profiles.has(id));
+    if (!missing.length) return;
+    const { data } = await sb.from('profiles').select('id,display_name,avatar_url').in('id', missing);
+    (data || []).forEach((r) => state.profiles.set(r.id, { displayName: r.display_name, avatar: r.avatar_url }));
+  }
+
+  // Normalizes a message row (from REST, RPC or realtime) into the UI shape.
+  function normMsg(r, sender) {
+    const cached = state.profiles.get(r.sender_id) || { displayName: '?', avatar: null };
+    const s = sender || cached;
+    const deleted = !!r.deleted;
+    return {
+      id: Number(r.id),
+      conversationId: r.conversation_id,
+      senderId: r.sender_id,
+      senderName: s.displayName,
+      senderAvatar: s.avatar || null,
+      kind: r.kind || 'text',
+      body: deleted ? null : r.body,
+      attachment: deleted ? null : attachUrl(r.attachment_path),
+      duration: r.duration || null,
+      deleted,
+      createdAt: r.created_at,
+    };
+  }
+
+  // Normalizes a conversation row from list_conversations()
+  function normConvo(r) {
+    const members = (r.members || []).map(toProfile);
+    members.forEach(cacheProfile);
+    const me = state.me.id;
+    let title = r.name;
+    let avatar = null;
+    let otherUserId = null;
+    if (r.type === 'direct') {
+      const o = members.find((m) => m.id !== me);
+      title = o ? o.displayName : 'Unknown user';
+      avatar = o ? o.avatar : null;
+      otherUserId = o ? o.id : null;
+    }
+    let lastMessage = null;
+    if (r.last_message) {
+      const lm = r.last_message;
+      lastMessage = {
+        ...lm,
+        attachment: lm.attachment ? attachUrl(lm.attachment) : null,
+        deleted: !!lm.deleted,
       };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Ei image ta pora jacche na')); };
-      img.src = url;
-    });
-  }
-
-  /* ================= api ================= */
-  async function api(method, url, body) {
-    let res;
-    try {
-      res = await fetch(url, {
-        method,
-        headers: {
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-          ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}),
-        },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-    } catch {
-      const err = new Error('Server er shathe connection hocche na. Internet check koro.');
-      err.status = 0;
-      throw err;
     }
-    let data = {};
-    try { data = await res.json(); } catch { /* empty body */ }
-    if (res.status === 401 && state.token) {
-      handleSignedOut();
-      const err = new Error('Session shesh. Abar login koro.');
-      err.status = 401;
-      throw err;
-    }
-    if (!res.ok) {
-      const err = new Error(data.error || 'Kichu ekta vul hoyeche');
-      err.status = res.status;
-      throw err;
-    }
-    return data;
+    return {
+      id: r.id,
+      type: r.type,
+      title,
+      avatar,
+      otherUserId,
+      members,
+      lastMessage,
+      unread: Number(r.unread) || 0,
+      updatedAt: r.updated_at,
+    };
   }
 
   /* ================= auth ================= */
+  const emailOf = (username) => `${username.toLowerCase()}@${cfg.USERNAME_EMAIL_DOMAIN}`;
+
   function renderAuth(mode = 'login', error = '') {
     const isLogin = mode === 'login';
     const form = h('form', { class: 'auth-form', autocomplete: 'on' },
@@ -186,13 +234,30 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(form));
-      data.username = String(data.username || '').trim();
+      const username = String(data.username || '').trim().toLowerCase();
+      const password = String(data.password || '');
+      const displayName = String(data.displayName || '').trim();
       const btn = form.querySelector('button[type=submit]');
-      btn.disabled = true;
-      btn.textContent = 'Opekkha koro...';
       try {
-        const out = await api('POST', isLogin ? '/api/auth/login' : '/api/auth/register', data);
-        await setSession(out.token, out.user);
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username 3-20 character, shudhu a-z, 0-9 ar _');
+        if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Naam 1-40 character hote hobe');
+        if (password.length < 6) throw new Error('Password kompokhe 6 character hote hobe');
+        btn.disabled = true;
+        btn.textContent = 'Opekkha koro...';
+        if (isLogin) {
+          const { error: err } = await sb.auth.signInWithPassword({ email: emailOf(username), password });
+          if (err) throw fail(err);
+        } else {
+          const { data: out, error: err } = await sb.auth.signUp({
+            email: emailOf(username),
+            password,
+            options: { data: { username, display_name: displayName } },
+          });
+          if (err) throw fail(err);
+          if (!out.session) throw new Error('Account toiri hoyeche kintu login hocche na. Supabase Auth settings check koro.');
+        }
+        const { data: { session } } = await sb.auth.getSession();
+        await startApp(session.user.id);
       } catch (err) {
         renderAuth(mode, err.message);
       }
@@ -206,24 +271,26 @@
       form));
   }
 
-  async function setSession(token, user) {
-    state.token = token;
-    localStorage.setItem('ermoto_token', token);
-    state.me = user;
+  // loads my profile + conversations, then shows the chat UI
+  async function startApp(uid) {
+    const { data, error } = await sb.from('profiles').select('*').eq('id', uid).single();
+    if (error || !data) throw new Error('Profile paoa jay ni. Abar login koro.');
+    state.me = toProfile(data);
+    cacheProfile(state.me);
     await loadConvos();
     buildShell();
-    connectSocket();
+    connectRealtime();
   }
 
   function handleSignedOut() {
-    if (state.socket) { state.socket.disconnect(); state.socket = null; }
+    if (state.chan) { sb.removeChannel(state.chan); state.chan = null; }
     stopRecording(false);
-    localStorage.removeItem('ermoto_token');
-    localStorage.removeItem('ermoto_active');
     Object.assign(state, {
-      token: null, me: null, convos: [], activeId: null, messages: [], hasMore: false,
-      online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '', notified: new Set(),
+      me: null, convos: [], activeId: null, messages: [], hasMore: false,
+      online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '',
+      notified: new Set(), profiles: new Map(), chanReady: false, wasReady: false,
     });
+    localStorage.removeItem('ermoto_active');
     document.body.classList.remove('chat-open');
     $('#conn').classList.add('hidden');
     closeModal();
@@ -231,9 +298,13 @@
   }
 
   async function logout() {
-    try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
+    await sb.auth.signOut();
     handleSignedOut();
   }
+
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT' && state.me) handleSignedOut();
+  });
 
   /* ================= shell & sidebar ================= */
   function buildShell() {
@@ -245,7 +316,7 @@
         h('div', { id: 'side-body', class: 'side-body' })),
       h('section', { id: 'chat' })));
 
-    const saved = Number(localStorage.getItem('ermoto_active'));
+    const saved = localStorage.getItem('ermoto_active');
     if (saved && state.convos.some((c) => c.id === saved)) state.activeId = saved;
     refreshSide();
     renderChat();
@@ -305,7 +376,7 @@
     if (last.deleted) return who + 'Message delete kora hoyeche';
     if (last.kind === 'image') return who + '📷 ' + (last.body || 'Photo');
     if (last.kind === 'audio') return who + '🎤 Voice message';
-    return who + last.body;
+    return who + (last.body || '');
   }
 
   function convoItem(c) {
@@ -332,6 +403,21 @@
         h('div', { class: 'row' }, h('span', { class: 'preview' }, '@' + u.username))));
   }
 
+  // remove characters that have meaning in PostgREST filter syntax
+  const cleanQuery = (q) => q.toLowerCase().replace(/[%_,()*\\"']/g, '').slice(0, 50);
+
+  async function searchUsers(query) {
+    const q = cleanQuery(query.trim());
+    let req = sb.from('profiles').select('id,username,display_name,bio,avatar_url,created_at')
+      .neq('id', state.me.id).limit(20);
+    req = q
+      ? req.or(`username.ilike.%${q}%,display_name.ilike.%${q}%`).order('display_name')
+      : req.order('created_at', { ascending: false });
+    const { data, error } = await req;
+    if (error) throw fail(error);
+    return (data || []).map(toProfile);
+  }
+
   function onSearchInput(e) {
     state.search = e.target.value;
     clearTimeout(state.searchTimer);
@@ -340,26 +426,29 @@
     refreshSide();
     state.searchTimer = setTimeout(async () => {
       try {
-        const d = await api('GET', '/api/users?q=' + encodeURIComponent(q));
-        if (state.search.trim() === q) { state.userResults = d.users; refreshSide(); }
+        const users = await searchUsers(q);
+        users.forEach(cacheProfile);
+        if (state.search.trim() === q) { state.userResults = users; refreshSide(); }
       } catch (err) { toast(err.message); }
     }, 250);
   }
 
   async function loadConvos() {
-    const d = await api('GET', '/api/conversations');
-    state.convos = d.conversations;
+    const { data, error } = await sb.rpc('list_conversations');
+    if (error) throw fail(error);
+    state.convos = (data || []).map(normConvo);
   }
   async function refreshConvos() {
-    try { await loadConvos(); refreshSide(); renderSubtitle(); } catch { /* next event will retry */ }
+    try { await loadConvos(); refreshSide(); renderSubtitle(); } catch { /* next event retries */ }
   }
 
   async function startDirect(userId) {
     try {
-      const { conversation } = await api('POST', '/api/conversations', { type: 'direct', userId });
+      const { data, error } = await sb.rpc('create_direct_conversation', { other: userId });
+      if (error) throw fail(error);
       closeModal();
       await loadConvos();
-      openConvo(conversation.id);
+      openConvo(data);
     } catch (e) { toast(e.message); }
   }
 
@@ -375,7 +464,7 @@
     stopTyping(state.activeId);
     saveDraft();
     state.activeId = id;
-    localStorage.setItem('ermoto_active', String(id));
+    localStorage.setItem('ermoto_active', id);
     state.messages = [];
     state.hasMore = false;
     state.search = '';
@@ -533,6 +622,23 @@
           mine && !m.deleted ? h('button', { class: 'del', onclick: () => deleteMessage(m.id) }, 'Delete') : null)));
   }
 
+  async function fetchMessages(cid, before) {
+    let q = sb.from('messages')
+      .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at,sender:profiles!sender_id(display_name,avatar_url)')
+      .eq('conversation_id', cid)
+      .order('id', { ascending: false })
+      .limit(41);
+    if (before) q = q.lt('id', before);
+    const { data, error } = await q;
+    if (error) throw fail(error);
+    const rows = data || [];
+    const hasMore = rows.length > 40;
+    const messages = rows.slice(0, 40).reverse().map((r) => normMsg(r, r.sender
+      ? { displayName: r.sender.display_name, avatar: r.sender.avatar_url }
+      : null));
+    return { messages, hasMore };
+  }
+
   async function loadMessages(cid, initial) {
     if (!initial) {
       if (state.loadingOlder) return;
@@ -540,8 +646,7 @@
     }
     try {
       const before = initial ? null : state.messages[0] && state.messages[0].id;
-      const q = `?limit=40${before ? '&before=' + before : ''}`;
-      const data = await api('GET', `/api/conversations/${cid}/messages${q}`);
+      const data = await fetchMessages(cid, before);
       if (cid !== state.activeId) return;
       const list = $('#messages');
       const prevHeight = list ? list.scrollHeight : 0;
@@ -586,6 +691,33 @@
     typingPing();
   }
 
+  // inserts a message row and returns the normalized message
+  async function insertMessage(cid, row) {
+    const { data, error } = await sb.from('messages')
+      .insert({
+        conversation_id: cid,
+        sender_id: state.me.id,
+        kind: row.kind || 'text',
+        body: row.body || '',
+        attachment_path: row.path || null,
+        duration: row.duration || null,
+      })
+      .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at')
+      .single();
+    if (error) throw fail(error);
+    return normMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar });
+  }
+
+  async function uploadBlob(blob, ext) {
+    const path = `${state.me.id}/${randomHex(24)}.${ext}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, {
+      contentType: (blob.type || 'application/octet-stream').split(';')[0],
+      upsert: false,
+    });
+    if (error) throw fail(error);
+    return path;
+  }
+
   async function sendMessage(cid) {
     const ta = $('#composer textarea');
     if (!ta) return;
@@ -596,25 +728,13 @@
     state.drafts[cid] = '';
     stopTyping(cid);
     try {
-      const m = await api('POST', `/api/conversations/${cid}/messages`, { kind: 'text', body });
+      const m = await insertMessage(cid, { kind: 'text', body });
       onNewMessage(m);
     } catch (e) {
       const again = $('#composer textarea');
       if (again && state.activeId === cid && !again.value) { again.value = body; autoGrow(again); }
       toast(e.message);
     }
-  }
-
-  // uploads a data URL, then posts a message that references it
-  async function uploadAndSend(cid, dataUrl, kind, extra = {}) {
-    const up = await api('POST', '/api/uploads', { data: dataUrl });
-    const m = await api('POST', `/api/conversations/${cid}/messages`, {
-      kind,
-      attachment: up.url,
-      duration: extra.duration || null,
-      body: extra.caption || '',
-    });
-    onNewMessage(m);
   }
 
   async function onImagePicked(e) {
@@ -627,10 +747,12 @@
     const caption = (ta && ta.value.trim()) || '';
     try {
       toast('Photo pathano hocche...');
-      const dataUrl = await compressImage(f, 1600);
-      if (dataUrl.length * 0.75 > IMAGE_MAX_BYTES) throw new Error('Image khub boro');
-      await uploadAndSend(cid, dataUrl, 'image', { caption });
+      const blob = await compressImage(f, 1600);
+      if (blob.size > IMAGE_MAX_BYTES) throw new Error('Image khub boro');
+      const path = await uploadBlob(blob, 'jpg');
+      const m = await insertMessage(cid, { kind: 'image', path, body: caption });
       if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
+      onNewMessage(m);
     } catch (err) { toast(err.message); }
   }
 
@@ -668,7 +790,10 @@
       if (blob.size > AUDIO_MAX_BYTES) return toast('Voice 10MB er beshi hobe na');
       try {
         toast('Voice pathano hocche...');
-        await uploadAndSend(r.cid, await readAsDataURL(blob), 'audio', { duration: dur });
+        const ext = { webm: 'webm', ogg: 'ogg', mp4: 'm4a', mpeg: 'mp3' }[(blob.type.split(';')[0].split('/')[1]) || 'webm'] || 'webm';
+        const path = await uploadBlob(blob, ext);
+        const m = await insertMessage(r.cid, { kind: 'audio', path, duration: dur });
+        onNewMessage(m);
       } catch (e) { toast(e.message); }
     };
 
@@ -693,10 +818,11 @@
   function markRead() {
     const c = activeConvo();
     if (!c || !state.messages.length || document.visibilityState !== 'visible') return;
-    const last = state.messages[state.messages.length - 1].id;
-    api('POST', `/api/conversations/${c.id}/read`, { messageId: last })
-      .then(refreshConvos)
-      .catch(() => {});
+    sb.from('conversation_members')
+      .update({ last_read_at: new Date().toISOString() })
+      .eq('conversation_id', c.id)
+      .eq('user_id', state.me.id)
+      .then(() => refreshConvos(), () => {});
   }
 
   document.addEventListener('visibilitychange', () => {
@@ -718,7 +844,7 @@
     try {
       const n = new Notification(title, { body, icon: '/icon-192.png', tag: 'ermoto-' + m.conversationId });
       n.onclick = () => { window.focus(); openConvo(m.conversationId); n.close(); };
-    } catch { /* some browsers need a service worker; ignore */ }
+    } catch { /* ignore */ }
   }
 
   function onNewMessage(m) {
@@ -736,10 +862,10 @@
 
   async function deleteMessage(id) {
     if (!confirm('Ei message ta delete korbe?')) return;
-    try {
-      await api('DELETE', `/api/messages/${id}`);
-      applyDeleted(id, state.activeId);
-    } catch (e) { toast(e.message); }
+    const { data, error } = await sb.rpc('delete_message', { mid: id });
+    if (error) return toast(fail(error).message);
+    if (data) sb.storage.from(BUCKET).remove([data]).catch(() => {});
+    applyDeleted(id, state.activeId);
   }
 
   function applyDeleted(id, cid) {
@@ -753,26 +879,31 @@
   let typingTimer = null;
   let typingOn = false;
 
+  function sendTyping(cid, isTyping) {
+    if (!state.chan || !state.chanReady) return;
+    state.chan.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { conversationId: cid, userId: state.me.id, displayName: state.me.displayName, isTyping },
+    });
+  }
+
   function typingPing() {
     const cid = state.activeId;
-    if (!cid || !state.socket) return;
-    if (!typingOn) {
-      typingOn = true;
-      state.socket.emit('typing', { conversationId: cid, isTyping: true });
-    }
+    if (!cid || !state.chanReady) return;
+    if (!typingOn) { typingOn = true; sendTyping(cid, true); }
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => stopTyping(cid), 2000);
   }
 
   function stopTyping(cid) {
     clearTimeout(typingTimer);
-    if (typingOn && cid && state.socket) {
-      state.socket.emit('typing', { conversationId: cid, isTyping: false });
-    }
+    if (typingOn && cid) sendTyping(cid, false);
     typingOn = false;
   }
 
   function onTyping({ conversationId, userId, displayName, isTyping }) {
+    if (!state.me || userId === state.me.id) return;
     const m = state.typing.get(conversationId) || new Map();
     const prev = m.get(userId);
     if (prev) clearTimeout(prev.timer);
@@ -789,37 +920,58 @@
   }
 
   /* ================= realtime ================= */
-  function connectSocket() {
-    if (state.socket) state.socket.disconnect();
-    const conn = $('#conn');
-    const s = io({ auth: { token: state.token }, reconnectionDelayMax: 5000 });
-    state.socket = s;
-    let wasConnected = false;
+  async function onRealtimeInsert(r) {
+    const id = Number(r.id);
+    if (r.conversation_id === state.activeId && state.messages.some((x) => x.id === id)) return;
+    await ensureProfiles([r.sender_id]);
+    onNewMessage(normMsg(r));
+  }
 
-    s.on('connect', () => {
-      conn.classList.add('hidden');
-      if (wasConnected) resync();
-      wasConnected = true;
-    });
-    s.on('disconnect', () => conn.classList.remove('hidden'));
-    s.on('connect_error', (e) => {
-      if (e.message === 'unauthorized') handleSignedOut();
-      else conn.classList.remove('hidden');
-    });
-    s.on('presence', (ids) => {
-      state.online = new Set(ids);
+  async function onProfileChanged(r) {
+    if (state.me && r.id === state.me.id) {
+      state.me = toProfile({ ...r, id: r.id, username: state.me.username });
+      cacheProfile(state.me);
       refreshSide();
-      renderSubtitle();
+    } else {
+      state.profiles.set(r.id, { displayName: r.display_name, avatar: r.avatar_url });
+    }
+    refreshConvos().then(() => renderHeader());
+  }
+
+  function connectRealtime() {
+    if (state.chan) sb.removeChannel(state.chan);
+    const conn = $('#conn');
+    const ch = sb.channel('ermoto-main', {
+      config: { presence: { key: state.me.id }, broadcast: { self: false } },
     });
-    s.on('message:new', onNewMessage);
-    s.on('message:deleted', ({ id, conversationId }) => applyDeleted(id, conversationId));
-    s.on('typing', onTyping);
-    s.on('conversation:new', () => refreshConvos());
-    s.on('user:updated', (u) => {
-      if (state.me && u.id === state.me.id) state.me = u;
-      refreshConvos();
-      renderHeader();
-    });
+    state.chan = ch;
+
+    ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' },
+        ({ new: r }) => onRealtimeInsert(r))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' },
+        ({ new: r }) => { if (r.deleted) applyDeleted(Number(r.id), r.conversation_id); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' },
+        () => refreshConvos())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' },
+        ({ new: r }) => onProfileChanged(r))
+      .on('broadcast', { event: 'typing' }, ({ payload }) => onTyping(payload))
+      .on('presence', { event: 'sync' }, () => {
+        state.online = new Set(Object.keys(ch.presenceState()));
+        refreshSide();
+        renderSubtitle();
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          state.chanReady = true;
+          conn.classList.add('hidden');
+          await ch.track({ online_at: new Date().toISOString() });
+          if (state.wasReady) resync();
+          state.wasReady = true;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          state.chanReady = false;
+          conn.classList.remove('hidden');
+        }
+      });
   }
 
   async function resync() {
@@ -844,57 +996,80 @@
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
-  // square crop for profile photo
-  function resizeAvatar(file) {
+  // Image helpers: return a Blob (JPEG)
+  function loadImage(file) {
     return new Promise((resolve, reject) => {
       if (!file.type.startsWith('image/')) return reject(new Error('Shudhu image file select koro'));
       const img = new Image();
       const url = URL.createObjectURL(file);
-      img.onload = () => {
-        const S = 256;
-        const side = Math.min(img.width, img.height);
-        const c = document.createElement('canvas');
-        c.width = S; c.height = S;
-        c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, S, S);
-        URL.revokeObjectURL(url);
-        resolve(c.toDataURL('image/jpeg', 0.85));
-      };
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
       img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Ei image ta pora jacche na')); };
       img.src = url;
     });
   }
+  function canvasBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Image process kora jacche na'))), 'image/jpeg', 0.85);
+    });
+  }
+  // shrink a phone photo so its longest side is <= maxSide
+  async function compressImage(file, maxSide = 1600) {
+    const img = await loadImage(file);
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return canvasBlob(c);
+  }
+  // square center crop for profile photos
+  async function squareAvatar(file) {
+    const img = await loadImage(file);
+    const S = 256;
+    const side = Math.min(img.width, img.height);
+    const c = document.createElement('canvas');
+    c.width = S; c.height = S;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, S, S);
+    return canvasBlob(c);
+  }
 
   function openProfileModal() {
     const me = state.me;
-    let avatar; // undefined = unchanged, null = remove, string = new data URL
+    let avatarBlob; // undefined = unchanged, null = remove, Blob = new photo
 
     const nameInput = h('input', { value: me.displayName, maxlength: 40, required: true });
     const bioInput = h('textarea', { rows: 3, maxlength: 160, placeholder: 'Nijer somporke kichu likho...' });
     bioInput.value = me.bio || '';
     const preview = h('div', {});
-    const drawPreview = () => preview.replaceChildren(avatarEl({
-      name: nameInput.value || me.displayName,
-      avatar: avatar === undefined ? me.avatar : avatar,
-      seed: me.id,
-    }, 110));
+    const drawPreview = () => {
+      let src = avatarBlob === undefined ? me.avatar : (avatarBlob ? URL.createObjectURL(avatarBlob) : null);
+      preview.replaceChildren(avatarEl({ name: nameInput.value || me.displayName, avatar: src, seed: me.id }, 110));
+    };
     const fileInput = h('input', {
       type: 'file', accept: 'image/*', class: 'hidden',
       onchange: async (e) => {
         const f = e.target.files[0];
         if (!f) return;
-        try { avatar = await resizeAvatar(f); drawPreview(); } catch (err) { toast(err.message); }
+        try { avatarBlob = await squareAvatar(f); drawPreview(); } catch (err) { toast(err.message); }
       },
     });
     nameInput.addEventListener('input', drawPreview);
 
     const save = async () => {
-      const payload = { displayName: nameInput.value.trim(), bio: bioInput.value.trim() };
-      if (avatar !== undefined) payload.avatar = avatar;
+      const displayName = nameInput.value.trim();
+      if (!displayName || displayName.length > 40) return toast('Naam 1-40 character hote hobe');
+      const payload = { display_name: displayName, bio: bioInput.value.trim() };
       try {
-        const out = await api('PUT', '/api/me', payload);
-        state.me = out.user;
+        if (avatarBlob !== undefined) {
+          payload.avatar_url = avatarBlob ? attachUrl(await uploadBlob(avatarBlob, 'jpg')) : null;
+        }
+        const { data, error } = await sb.from('profiles').update(payload).eq('id', me.id).select().single();
+        if (error) throw fail(error);
+        state.me = toProfile(data);
+        cacheProfile(state.me);
         closeModal();
         refreshSide();
+        await refreshConvos();
         renderHeader();
         toast('Profile update hoyeche ✔');
       } catch (e) { toast(e.message); }
@@ -905,7 +1080,7 @@
         preview,
         h('div', { class: 'avatar-actions' },
           h('button', { type: 'button', class: 'btn', onclick: () => fileInput.click() }, 'Photo change'),
-          h('button', { type: 'button', class: 'btn ghost', onclick: () => { avatar = null; drawPreview(); } }, 'Photo remove'),
+          h('button', { type: 'button', class: 'btn ghost', onclick: () => { avatarBlob = null; drawPreview(); } }, 'Photo remove'),
           fileInput)),
       labelled('Display name', nameInput),
       labelled('Bio', bioInput),
@@ -919,7 +1094,9 @@
 
   async function openUserProfile(id) {
     try {
-      const { user } = await api('GET', `/api/users/${id}`);
+      const { data, error } = await sb.from('profiles').select('*').eq('id', id).single();
+      if (error) throw fail(error);
+      const user = toProfile(data);
       openModal('Profile', [
         h('div', { class: 'profile-view' },
           avatarEl({ name: user.displayName, avatar: user.avatar, seed: user.id }, 120),
@@ -976,10 +1153,7 @@
 
     let t;
     const runSearch = async () => {
-      try {
-        const d = await api('GET', '/api/users?q=' + encodeURIComponent(search.value.trim()));
-        drawResults(d.users);
-      } catch (e) { toast(e.message); }
+      try { drawResults(await searchUsers(search.value.trim())); } catch (e) { toast(e.message); }
     };
     search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(runSearch, 250); });
 
@@ -988,12 +1162,13 @@
       if (!name) { toast('Group er naam din'); return; }
       if (!selected.size) { toast('Antot 1 jon member select koro'); return; }
       try {
-        const { conversation } = await api('POST', '/api/conversations', {
-          type: 'group', name, memberIds: [...selected.keys()],
+        const { data, error } = await sb.rpc('create_group_conversation', {
+          group_name: name, member_ids: [...selected.keys()],
         });
+        if (error) throw fail(error);
         closeModal();
         await loadConvos();
-        openConvo(conversation.id);
+        openConvo(data);
       } catch (e) { toast(e.message); }
     };
 
@@ -1008,21 +1183,18 @@
 
   /* ================= boot ================= */
   async function boot() {
-    if (!state.token) return renderAuth();
     try {
-      const d = await api('GET', '/api/me');
-      state.me = d.user;
-      await loadConvos();
-      buildShell();
-      connectSocket();
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return renderAuth();
+      await startApp(session.user.id);
     } catch (e) {
-      if (e.status === 401) return; // handleSignedOut already showed login
-      if (e.status === 0 || e.status >= 500) {
-        toast(e.message + ' Abar chesta hocche...');
-        setTimeout(boot, 3000);
-        return;
+      // a broken session or missing profile: sign out and show login again
+      if (/Profile paoa|JWT|refresh/i.test(e.message || '')) {
+        await sb.auth.signOut().catch(() => {});
+        return renderAuth('login', e.message);
       }
-      renderAuth();
+      toast(e.message + ' Abar chesta hocche...');
+      setTimeout(boot, 3000);
     }
   }
 

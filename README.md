@@ -1,77 +1,82 @@
-# ER Moto 💬
+# ER Moto
 
-Real-time chat app — account toiri, profile, 1-to-1 ar group chat, online status, typing indicator, unread count, message delete.
+Real-time chat app in Banglish: 1-to-1 chat, group chat (max 50 members), profile with photo, image and voice messages, emoji, typing indicator, online presence, unread counts and browser notifications. It runs as an installable PWA.
 
-## Features
+## Architecture (Vercel + Supabase)
 
-- **Account:** Register / Login (password securely hashed with scrypt), 30 din session
-- **Profile:** Display name, username, bio (160 chars), profile photo (auto crop & resize), logout
-- **Chat:** 1-to-1 direct message ar group chat (max 50 jon)
-- **Real-time:** Socket.IO diye instant message, online/offline, "typing..." indicator
-- **Photo pathano:** 📎 diye image pathao (phone e auto compress hoy, caption o dite paro)
-- **Voice message:** 🎤 chapo shuru, abar chapo pathate (max 1 ghonta)
-- **Emoji:** 😊 diye emoji picker
-- **Notification:** 🔔 chapo notification chalu koro — app bondho thakleo new message er notification pabe (browser e)
-- **App hisebe install:** Chrome/Edge/Android e "Add to Home Screen" diye app er moto install kora jay (PWA)
-- **Database:** SQLite (ekta file, setup lage na)
-- **Unread badge**, message history (purono message load), date separator
-- **Safe:** HTML inject protection, rate limit (10 sec e max 15 message), membership check
-- **Mobile friendly** responsive UI, Bengali/English dui e kaj kore
+| Part | Where |
+| --- | --- |
+| Frontend (static files in `public/`) | Vercel |
+| Database (Postgres) | Supabase |
+| Login / signup | Supabase Auth (username + password) |
+| Real-time messages, typing, presence | Supabase Realtime |
+| Image and voice files | Supabase Storage, bucket `chat-media` |
 
-## Setup (local)
+The database schema, Row Level Security policies and RPC functions are in `supabase/migrations/0001_init.sql`.
 
-Requirement: **Node.js 22.13 ba newer**
+Only the **publishable** key is used in the browser (`public/config.js`). Access is controlled by RLS. Never put the `service_role` or `sb_secret_` key in the frontend or in Git.
 
-```bash
-npm install
-npm start
-```
-
-Then browser e khulo: `http://localhost:3000`
-
-Custom port / database path:
-
-```bash
-PORT=8080 DB_PATH=./data/ermoto.db npm start
-```
-
-Database default location: `data/ermoto.db` (git e commit hoy na).
-
-## Project structure
+## Project layout
 
 ```
-server.js      Express API + Socket.IO realtime server
-db.js          SQLite schema & connection (node:sqlite)
 public/
-  index.html   Entry page
-  style.css    UI styling
-  app.js       Frontend logic (vanilla JS)
+  index.html           app shell
+  style.css            theme and layout
+  app.js               frontend (supabase-js)
+  config.js            Supabase URL + publishable key
+  vendor/supabase.js   supabase-js browser bundle
+  sw.js                service worker (offline shell, PWA)
+  manifest.webmanifest PWA manifest
+  logo.svg, icon-*.png app icons
+supabase/migrations/
+  0001_init.sql        schema, RLS, RPCs, realtime, storage bucket
+vercel.json            static deploy config (outputDirectory: public)
+server.js, db.js       OLD local Express + Socket.IO + SQLite server (legacy, see below)
 ```
 
-## API (short)
+## Setting up a Supabase project
 
-| Method | Route | Kaj |
-|---|---|---|
-| POST | `/api/auth/register` | Account toiri |
-| POST | `/api/auth/login` | Login |
-| POST | `/api/auth/logout` | Logout |
-| GET / PUT | `/api/me` | Profile dekha / update |
-| GET | `/api/users?q=` | User search |
-| GET | `/api/users/:id` | User profile |
-| GET / POST | `/api/conversations` | Chat list / notun direct ba group chat |
-| GET / POST | `/api/conversations/:id/messages` | Message history / pathano |
-| POST | `/api/uploads` | Image / voice file upload (base64) |
-| POST | `/api/conversations/:id/read` | Read mark |
-| DELETE | `/api/messages/:id` | Nijer message delete |
+1. Create a project at supabase.com.
+2. Apply the migration: run `supabase/migrations/0001_init.sql` in the SQL editor, or use `supabase db push` with the Supabase CLI.
+3. Authentication → URL Configuration: set **Site URL** to your Vercel URL (for example `https://er-moto.vercel.app`).
+4. Authentication: email provider on, **Confirm email** off (the app creates accounts with a username, not a real email). If you turn confirm on, signup will not log the user in.
+5. Put your project URL and publishable key in `public/config.js`.
 
-Message `kind`: `text`, `image`, `audio`. Uploaded file `/uploads/<random>.<ext>` e thake (`data/uploads/`).
+Usernames are turned into internal addresses like `rahim_01@users.ermoto.app`, so no real email is needed.
 
-Socket events: `message:new`, `message:deleted`, `typing`, `presence`, `conversation:new`, `user:updated`.
+## Deploying to Vercel
 
-## Notes
+```
+npx vercel --prod
+```
 
-- Production e deploy korar agey `PORT` ar `DB_PATH` env set koro, ar persistent disk e database rakho.
-- Password reset feature ekhono nai.
-- Uploaded photo/voice er URL ta random (unguessable), tobe login chhara access hoy na — private data hisebe chaile auth-protected serve korte hobe.
-- Notification ekhon shudhu app khola thakle/browser e kaj kore. Background push (app bondho thakle) er jonno Web Push lagbe.
-- Android APK: ei repo te APK build kora hoy na. Deployed URL theke PWABuilder.com diye APK banano jay (see docs in chat).
+or import the GitHub repo in the Vercel dashboard. There is no build step, because `vercel.json` serves `public/` as static files.
+
+## Running locally
+
+```
+npx serve public
+```
+
+Open the printed URL. The app talks to Supabase directly, so the internet must be available.
+
+## Legacy local server
+
+`server.js` and `db.js` are the earlier Express + Socket.IO + SQLite version. They run on a normal server (`npm start`) with the data in `data/`. They **cannot** run on Vercel, because Vercel serverless functions do not keep a live socket connection or a local database file. Keep them only as a local or self-hosted fallback.
+
+## Limits
+
+- Username: 3–20 characters, `a-z`, `0-9`, `_`
+- Display name: 1–40 characters; bio: up to 160 characters
+- Message: up to 4000 characters
+- Group: 2–50 members, name 1–50 characters
+- Image: sent after resizing to 1600 px, JPEG, max 5 MB
+- Voice: max 10 MB
+- Delete: only your own messages. Deleted messages keep a "deleted" marker.
+
+## Security notes
+
+- Passwords are handled by Supabase Auth (hashed). The app never stores them.
+- RLS allows reading only your own conversations, messages and members. Only the sender can delete a message (via the `delete_message` RPC).
+- Storage uploads must go in your own `<user-id>/` folder.
+- If a password or key was ever pasted in chat or a commit, rotate it in the Supabase dashboard.
