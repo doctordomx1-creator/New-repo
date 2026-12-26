@@ -168,6 +168,7 @@ window.ERCalls = (() => {
       const offer = await call.pc.createOffer();
       await call.pc.setLocalDescription(offer);
       await signal(call, { t: 'offer', sdp: call.pc.localDescription.sdp, video });
+      if (deps.pushCall) deps.pushCall(call.cid); // rings the other phone even if the app is closed
       call.ringTimer = setTimeout(() => endCall('missed', true), RING_MS);
     } catch (e) {
       deps.toast(friendly(e));
