@@ -12,7 +12,7 @@ android {
     }
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.ermoto.app"
+        applicationId System.getenv("ER_APP_ID") ?: "com.ermoto.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

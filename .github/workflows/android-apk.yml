@@ -11,8 +11,17 @@ permissions:
 
 jobs:
   apk:
+    # variant full = normal ER Moto (com.ermoto.app); lite = ER Lite for old/low-end phones (com.ermoto.lite).
+    # max-parallel 1 so the full release is created before the lite file is uploaded to it.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        variant: [full, lite]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,14 +45,26 @@ jobs:
             echo "No google-services.json: native push disabled"
           fi
 
-      - name: Build web assets for older Android WebViews (Android 6-7 era)
+      - name: Build web assets for older Android WebViews (Android 4-7 era)
         run: |
-          # Lower modern JS syntax (?. ?? optional catch) so old system WebViews can parse the app
-          npx esbuild public/app.js public/calls.js public/crypto.js public/i18n.js --target=chrome55 --allow-overwrite --outdir=public --log-level=warning
+          # Lower modern JS syntax so old system WebViews can parse the app, then minify (smaller download, faster start)
+          npx esbuild public/app.js public/calls.js public/crypto.js public/i18n.js --target=chrome55 --minify --allow-overwrite --outdir=public --log-level=warning
           mkdir -p public/vendor
-          npx esbuild node_modules/@supabase/supabase-js/dist/umd/supabase.js --target=chrome55 --outfile=public/vendor/supabase.js --log-level=warning
+          npx esbuild node_modules/@supabase/supabase-js/dist/umd/supabase.js --target=chrome55 --minify --outfile=public/vendor/supabase.js --log-level=warning
           sed -i 's#https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js#/vendor/supabase.js#' public/index.html
           grep -q '/vendor/supabase.js' public/index.html
+          if [ "$VARIANT" = "lite" ]; then
+            echo 'window.ER_LITE = true;' > public/lite-config.js
+          fi
+
+      - name: Set app id and name for the variant
+        run: |
+          if [ "$VARIANT" = "lite" ]; then
+            echo "ER_APP_ID=com.ermoto.lite" >> "$GITHUB_ENV"
+            sed -i 's#<string name="app_name">ER Moto</string>#<string name="app_name">ER Lite</string>#' android/app/src/main/res/values/strings.xml
+          else
+            echo "ER_APP_ID=com.ermoto.app" >> "$GITHUB_ENV"
+          fi
 
       - name: Sync web assets into Android project
         run: npx cap sync android
@@ -56,7 +77,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: er-moto-debug-apk
+          name: er-moto-${{ matrix.variant }}-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -64,8 +85,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk er-moto-${{ github.run_number }}.apk
-          gh release create "apk-${{ github.run_number }}" er-moto-${{ github.run_number }}.apk \
-            --target "$GITHUB_SHA" --prerelease \
+          if [ "$VARIANT" = "lite" ]; then
+            FILE="er-moto-lite-${{ github.run_number }}.apk"
+          else
+            FILE="er-moto-${{ github.run_number }}.apk"
+          fi
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$FILE"
+          TAG="apk-${{ github.run_number }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
             --title "ER Moto APK build ${{ github.run_number }}" \
-            --notes "Debug APK built from commit $GITHUB_SHA. Install: phone settings e 'Unknown apps' allow kore file ta open koro."
+            --notes "Debug APK built from commit $GITHUB_SHA. Full app: er-moto-*.apk. Lite app for old/low-end phones: er-moto-lite-*.apk. Install: phone settings e 'Unknown apps' allow kore file ta open koro."
+          gh release upload "$TAG" "$FILE" --clobber
