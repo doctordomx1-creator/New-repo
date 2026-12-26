@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>ER Moto Admin</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444; --acc:#22d3ee; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+    button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: #0b1220; color: var(--text); padding: 6px 10px; }
+    button:hover { border-color: var(--acc); }
+    button.danger { border-color: #7f1d1d; color: #fecaca; }
+    button.primary { background: var(--acc); color: #0f172a; border-color: var(--acc); font-weight: 600; }
+    input { font: inherit; background:#0b1220; color: var(--text); border:1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+    .hidden { display: none !important; }
+    .login { max-width: 360px; margin: 12vh auto; background: var(--card); border:1px solid var(--line); border-radius: 16px; padding: 26px; display:flex; flex-direction:column; gap:12px; }
+    .login h1 { margin: 0 0 4px; font-size: 20px; }
+    .err { color: #fca5a5; font-size: 14px; min-height: 18px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding: 14px 20px; border-bottom:1px solid var(--line); flex-wrap: wrap; }
+    header h1 { font-size: 18px; margin:0; }
+    main { padding: 18px 20px 40px; }
+    .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:16px; }
+    .card { background: var(--card); border:1px solid var(--line); border-radius: 14px; padding: 14px; }
+    .card small { color: var(--muted); }
+    .card b { display:block; font-size: 26px; margin-top: 4px; }
+    .bar { display:flex; gap:10px; flex-wrap: wrap; align-items:center; margin-bottom: 12px; }
+    .bar input { flex: 1; min-width: 200px; }
+    .tabs { display:flex; gap:6px; }
+    .tabs button.on { border-color: var(--acc); color: var(--acc); }
+    .table-wrap { overflow-x: auto; border:1px solid var(--line); border-radius: 14px; background: var(--card); }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; background:#162132; position: sticky; top: 0; }
+    tr:last-child td { border-bottom: 0; }
+    .name b { display:block; }
+    .name small, .muted { color: var(--muted); font-size: 12px; }
+    .id { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); }
+    .badge { display:inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .b-ok { background: rgba(16,185,129,.15); color: #6ee7b7; }
+    .b-ban { background: rgba(239,68,68,.15); color: #fca5a5; }
+    .b-adm { background: rgba(34,211,238,.15); color: #67e8f9; margin-left: 4px; }
+    .acts { display:flex; gap:6px; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #020617; border:1px solid var(--line); padding: 10px 16px; border-radius: 10px; font-size: 14px; }
+    .empty { padding: 30px; text-align:center; color: var(--muted); }
+    .notice { background: rgba(245,158,11,.1); border:1px solid rgba(245,158,11,.4); color:#fde68a; border-radius:12px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
+  </style>
+</head>
+<body>
+  <section id="login-view" class="login">
+    <h1>ER Moto Admin</h1>
+    <div class="muted">Admin account diye login koro. Shudhu admin list-e thaka user dhukte parbe.</div>
+    <input id="l-user" placeholder="Username" autocomplete="username" />
+    <input id="l-pass" type="password" placeholder="Passphrase / password" autocomplete="current-password" />
+    <button id="l-go" class="primary">Login</button>
+    <div id="l-err" class="err"></div>
+  </section>
+
+  <section id="admin-view" class="hidden">
+    <header>
+      <h1>ER Moto Admin</h1>
+      <div class="tabs">
+        <button id="tab-users" class="on">Users</button>
+        <button id="tab-log">Activity log</button>
+      </div>
+      <div>
+        <button id="refresh">Refresh</button>
+        <button id="logout">Logout</button>
+      </div>
+    </header>
+    <main>
+      <div class="notice">Admin content dekhte parbe na. Message, photo, video ar group naam encrypted; ekhane shudhu account info, count, ar control paben.</div>
+      <div class="cards">
+        <div class="card"><small>Total users</small><b id="s-users">-</b></div>
+        <div class="card"><small>Blocked</small><b id="s-banned">-</b></div>
+        <div class="card"><small>Total messages (count)</small><b id="s-msgs">-</b></div>
+      </div>
+      <div id="users-panel">
+        <div class="bar">
+          <input id="search" placeholder="Search: naam, username, ya ER ID" />
+          <select id="filter"><option value="all">Sob</option><option value="active">Active</option><option value="banned">Blocked</option><option value="admin">Admin</option></select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>User</th><th>ER ID</th><th>Joined</th><th>Last login</th><th>Chats</th><th>Messages</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="log-panel" class="hidden">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Action</th><th>Target</th></tr></thead>
+            <tbody id="log-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </section>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>
