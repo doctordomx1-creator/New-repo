@@ -229,7 +229,7 @@
         try { attachment = await mediaUrl(r.attachment_path, p); } catch { attachment = null; }
       }
     }
-    return { body: p.b || null, attachment, duration: p.d || null, locked: false, pendingMedia, reply: p.r || null };
+    return { body: p.b || null, attachment, duration: p.d || null, locked: false, pendingMedia, reply: p.r || null, fileName: p.n || null, fileSize: p.s || null };
   }
 
   // Normalizes a message row (from REST or realtime) into the UI shape.
@@ -250,6 +250,8 @@
       duration: u.duration,
       pendingMedia: u.pendingMedia,
       reply: u.reply || null,
+      fileName: u.fileName || null,
+      fileSize: u.fileSize || null,
       deleted: !!r.deleted,
       locked: u.locked,
       createdAt: r.created_at,
@@ -393,6 +395,7 @@
     if (m.kind === 'video') return '🎥 Video';
     if (m.kind === 'audio') return '🎤 Voice message';
     if (m.kind === 'call') return '📞 Call';
+    if (m.kind === 'file') return '📎 ' + (m.fileName || 'File');
     return String(m.body || '').slice(0, 80);
   }
 
@@ -922,10 +925,25 @@
 
     const fileInput = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: onImagePicked });
     const videoInput = h('input', { type: 'file', accept: 'video/*', class: 'hidden', onchange: onVideoPicked });
+    const audioInput = h('input', { type: 'file', accept: 'audio/*', class: 'hidden', onchange: (e) => onFilePicked(e, 'audio') });
+    const docInput = h('input', { type: 'file', class: 'hidden', onchange: (e) => onFilePicked(e, 'file') });
     const emojiPanel = h('div', { class: 'emoji-panel hidden' },
       EMOJIS.map((em) => h('button', { type: 'button', title: em, onclick: () => insertEmoji(em) }, em)));
     const list = h('div', { id: 'messages', class: 'messages' });
     list.addEventListener('scroll', () => { if (list.scrollTop < 80) loadOlder(); });
+
+    const attachItems = [
+      { label: 'Photo', icon: '🖼️', bg: '#ede9fe', run: () => fileInput.click() },
+      { label: 'Video', icon: '🎬', bg: '#fce7f3', run: () => videoInput.click() },
+      { label: 'Audio', icon: '🎵', bg: '#e0f2fe', run: () => audioInput.click() },
+      { label: 'Voice', icon: '🎤', bg: '#dcfce7', run: () => startRecording(c.id) },
+      { label: 'Document', icon: '📄', bg: '#fef3c7', run: () => docInput.click() },
+    ];
+    const attachSheet = h('div', { id: 'attach-sheet', class: 'attach-sheet hidden' },
+      attachItems.map((it) => h('button', {
+        type: 'button', class: 'attach-item',
+        onclick: () => { toggleAttach(false); it.run(); },
+      }, h('span', { class: 'attach-ic', style: `background:${it.bg}` }, it.icon), h('small', {}, it.label))));
 
     const form = h('form', {
       id: 'composer', class: 'composer',
@@ -935,16 +953,17 @@
         else sendMessage(c.id);
       },
     },
-      h('button', { type: 'button', class: 'tool', title: 'Photo pathao', onclick: () => fileInput.click() }, '📎'),
-      h('button', { type: 'button', class: 'tool', title: 'Video pathao (max 25MB)', onclick: () => videoInput.click() }, '🎥'),
+      attachSheet,
+      h('button', { type: 'button', id: 'plus-btn', class: 'plus', title: 'Attach', 'aria-label': 'Attach', onclick: (e) => { e.stopPropagation(); toggleAttach(); } }, '+'),
       h('button', { type: 'button', class: 'tool', title: 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, '😊'),
       ta,
       h('div', { class: 'rec-info' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00')),
-      h('button', { type: 'button', class: 'tool mic', title: 'Voice message (click chapo shuru, abar chapo pathate)', onclick: () => startRecording(c.id) }, '🎤'),
-      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel', onclick: () => stopRecording(false) }, '✕'),
-      h('button', { class: 'btn primary send', type: 'submit', title: 'Pathao' }, '➤'),
+      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel recording', onclick: () => stopRecording(false) }, '✕'),
+      h('button', { class: 'btn primary send', type: 'submit', title: 'Send' }, '➤'),
       fileInput,
-      videoInput);
+      videoInput,
+      audioInput,
+      docInput);
 
     box.replaceChildren(
       h('header', { id: 'chat-head', class: 'chat-head' }),
@@ -1015,6 +1034,17 @@
 
   function contentNode(m) {
     if (m.deleted) return h('div', { class: 'text' }, T('Ei message ta delete kora hoyeche'));
+    if (m.kind === 'file') {
+      const name = m.fileName || 'File';
+      return h('div', { class: 'file-wrap' },
+        h('div', { class: 'file-card' },
+          h('div', { class: 'file-ic' }, '📄'),
+          h('div', { class: 'file-meta' }, h('b', {}, U(name)), h('small', {}, fmtBytes(m.fileSize))),
+          m.attachment
+            ? h('a', { class: 'file-dl', href: m.attachment, download: name, target: '_blank', rel: 'noopener', title: 'Download' }, '↓')
+            : h('span', { class: 'file-dl muted' }, '…')),
+        m.body ? h('div', { class: 'text' }, U(m.body)) : null);
+    }
     if (m.kind === 'image') {
       return h('div', { class: 'media' },
         h('a', { href: m.attachment, target: '_blank', rel: 'noopener' },
@@ -1156,7 +1186,7 @@
 
   // Sends one message. Body and media are encrypted with the chat key; the server only sees ciphertext.
   // media: plain Uint8Array (optional). Returns the normalized message.
-  async function sendPayload(cid, { kind = 'text', body = '', media = null, mime = null, duration = null }) {
+  async function sendPayload(cid, { kind = 'text', body = '', media = null, mime = null, duration = null, name = null }) {
     const key = await chatKeyFor(cid);
     if (!key) throw new Error(LEGACY_CHAT);
     const reply = state.replyTo && state.replyTo.conversationId === cid ? state.replyTo.payload : null;
@@ -1169,6 +1199,8 @@
       payload.k = f.key;
       payload.iv = f.iv;
       payload.m = mime;
+      payload.s = media.byteLength;
+      if (name) payload.n = String(name).slice(0, 180);
       if (duration) payload.d = duration;
       localUrl = URL.createObjectURL(new Blob([media], { type: mime || 'application/octet-stream' }));
       mediaUrls.set(path, localUrl);
@@ -1266,6 +1298,49 @@
     });
   }
 
+  // Attach sheet (the + button). Closes on outside click.
+  function toggleAttach(force) {
+    const sheet = $('#attach-sheet');
+    const plus = $('#plus-btn');
+    if (!sheet) return;
+    const open = force === undefined ? sheet.classList.contains('hidden') : !!force;
+    sheet.classList.toggle('hidden', !open);
+    if (plus) plus.classList.toggle('open', open);
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('#attach-sheet, #plus-btn')) toggleAttach(false);
+  });
+
+  function fmtBytes(b) {
+    if (!b) return '';
+    const u = ['B', 'KB', 'MB', 'GB'];
+    let n = b; let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : Math.round(n)) + ' ' + u[i];
+  }
+
+  // Documents (kind 'file') and audio files: encrypted like photos. Max 25 MB.
+  async function onFilePicked(e, kind) {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const max = kind === 'audio' ? AUDIO_MAX_BYTES : VIDEO_MAX_BYTES;
+    if (f.size > max) return toast(kind === 'audio' ? 'Audio 10MB er beshi hole na' : 'File 25MB er beshi hole na');
+    if (kind === 'audio' && !f.type.startsWith('audio/')) return toast('Shudhu audio file pathano jay');
+    const cid = state.activeId;
+    const ta = $('#composer textarea');
+    const caption = (ta && ta.value.trim()) || '';
+    try {
+      toast('Encrypt kore pathano hocche...');
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const m = await sendPayload(cid, {
+        kind, body: caption, media: bytes, mime: f.type || 'application/octet-stream', name: f.name,
+      });
+      if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
+      onNewMessage(m);
+    } catch (err) { toast(err.message); }
+  }
+
   async function onVideoPicked(e) {
     const f = e.target.files[0];
     e.target.value = '';
@@ -1287,6 +1362,7 @@
 
   /* ----- voice recording ----- */
   function setRecording(on) {
+    if (on) toggleAttach(false);
     const form = $('#composer');
     if (form) form.classList.toggle('recording', on);
     if (!on) { const t = $('#rec-time'); if (t) t.textContent = '0:00'; }
@@ -1369,6 +1445,7 @@
     if (m.kind === 'image') body = '📷 Photo';
     else if (m.kind === 'audio') body = '🎤 Voice message';
     else if (m.kind === 'video') body = '🎥 Video';
+    else if (m.kind === 'file') body = '📎 ' + (m.fileName || 'File');
     else body = (c && c.type === 'group' ? m.senderName + ': ' : '') + (m.body || '');
     try {
       const n = new Notification(title, { body, icon: '/logo.svg', tag: 'ermoto-' + m.conversationId });

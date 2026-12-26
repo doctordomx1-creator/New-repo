@@ -288,7 +288,7 @@ window.ERCalls = (() => {
 
   function showRing() {
     build();
-    ui.name.textContent = cur.peer.name;
+    ui.name.textContent = cur.peer.name || '';
     setStatus(T(cur.video ? 'Incoming video call' : 'Incoming audio call'));
     ui.ring.classList.remove('hidden');
     ui.controls.classList.add('hidden');
@@ -297,7 +297,7 @@ window.ERCalls = (() => {
 
   function showCall(call, status) {
     build();
-    ui.name.textContent = call.peer.name;
+    ui.name.textContent = call.peer.name || '';
     setStatus(status);
     ui.ring.classList.add('hidden');
     ui.controls.classList.remove('hidden');
