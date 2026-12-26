@@ -6,7 +6,8 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "build:web": "npx esbuild public/app.js public/calls.js public/crypto.js public/i18n.js --target=chrome55 --allow-overwrite --outdir=public --log-level=warning && mkdir -p public/vendor && npx esbuild node_modules/@supabase/supabase-js/dist/umd/supabase.js --target=chrome55 --outfile=public/vendor/supabase.js --log-level=warning && sed -i 's#https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js#/vendor/supabase.js#' public/index.html && grep -q '/vendor/supabase.js' public/index.html"
   },
   "engines": {
     "node": ">=22.13.0"
