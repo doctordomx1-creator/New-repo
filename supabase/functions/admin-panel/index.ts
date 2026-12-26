@@ -22,17 +22,28 @@ async function call(path: string, init: RequestInit = {}, headers: Record<string
   return data;
 }
 
+// Lists the files directly under a folder (the folder name is the user's ER ID).
+async function listFolder(prefix: string): Promise<any[]> {
+  return (await call(`/storage/v1/object/list/${BUCKET}`, {
+    method: "POST", body: JSON.stringify({ prefix, limit: 1000, offset: 0 }),
+  })) || [];
+}
+
+// Removes every file under uid/. Accepts names with or without the folder prefix.
+// Throws if anything is left behind, so the account is never deleted while its files still exist.
 async function removeAllFiles(uid: string) {
   let removed = 0;
-  for (let guard = 0; guard < 200; guard++) {
-    const items = await call(`/storage/v1/object/list/${BUCKET}`, {
-      method: "POST", body: JSON.stringify({ prefix: uid, limit: 1000, offset: 0 }),
-    });
-    const names = (items || []).filter((i: any) => i && i.name && i.id).map((i: any) => `${uid}/${i.name}`);
-    if (!names.length) break;
-    await call(`/storage/v1/object/${BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: names }) });
-    removed += names.length;
+  for (let guard = 0; guard < 500; guard++) {
+    const items = await listFolder(uid);
+    const paths = items
+      .filter((i: any) => i && i.name && i.id)
+      .map((i: any) => (i.name.startsWith(uid + "/") ? i.name : `${uid}/${i.name}`));
+    if (!paths.length) break;
+    await call(`/storage/v1/object/${BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: paths }) });
+    removed += paths.length;
   }
+  const left = (await listFolder(uid)).filter((i: any) => i && i.id);
+  if (left.length) throw new Error(`Could not remove ${left.length} uploaded file(s). Nothing was deleted; try again.`);
   return removed;
 }
 
@@ -185,6 +196,25 @@ Deno.serve(async (req) => {
         blocks: { blocked: (blocksOut || []).length, blockedBy: (blocksIn || []).length },
         chats,
       });
+    }
+
+    if (action === "purge_orphans") {
+      // Deletes uploaded files whose owner no longer exists (no profile, no auth user).
+      if (String(body.confirm || "") !== "DELETE ORPHANS") return json({ error: "Type DELETE ORPHANS to confirm." }, 400);
+      const folders = (await listFolder("")).filter((f: any) => f && f.name && !f.id && /^[0-9a-f-]{36}$/i.test(f.name));
+      const profs = await call("/rest/v1/profiles?select=id");
+      const known = new Set((profs || []).map((r: any) => r.id));
+      let folderCount = 0;
+      let fileCount = 0;
+      for (const f of folders) {
+        if (known.has(f.name)) continue;
+        const authOne = await call(`/auth/v1/admin/users/${f.name}`).catch(() => null);
+        if (authOne && authOne.id) continue;
+        fileCount += await removeAllFiles(f.name);
+        folderCount++;
+      }
+      await log("purge_orphans", `${folderCount} folder(s), ${fileCount} file(s)`);
+      return json({ ok: true, folders: folderCount, files: fileCount });
     }
 
     if (action === "log") {

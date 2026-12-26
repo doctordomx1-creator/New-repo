@@ -308,6 +308,14 @@
   $('#l-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#l-go').click(); });
   $('#logout').onclick = async () => { await sb.auth.signOut(); closeDrawer(); showLogin('You have been signed out.'); };
   $('#refresh').onclick = () => load();
+  $('#purge').onclick = async () => {
+    const typed = prompt('Delete uploaded files whose account no longer exists (orphan files).\n\nThese files cannot be opened by anyone. Type DELETE ORPHANS to confirm:');
+    if (typed === null) return;
+    try {
+      const r = await api('purge_orphans', { confirm: typed.trim() });
+      toast(`Cleaned ${r.files} orphan file(s) from ${r.folders} folder(s)`);
+    } catch (e) { toast(e.message); }
+  };
   $('#search').addEventListener('input', renderRows);
   document.querySelectorAll('#filters button').forEach((b) => b.addEventListener('click', () => {
     filter = b.dataset.f;
