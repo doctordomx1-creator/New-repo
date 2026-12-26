@@ -41,25 +41,25 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!token) return json({ error: "Login lagbe" }, 401);
+  if (!token) return json({ error: "Please sign in again." }, 401);
   let adminId: string;
   try {
     const me = await call("/auth/v1/user", {}, { apikey: SERVICE_KEY, authorization: `Bearer ${token}` });
     adminId = me.id;
-  } catch { return json({ error: "Login lagbe" }, 401); }
+  } catch { return json({ error: "Please sign in again." }, 401); }
 
   const isAdmin = await call("/rest/v1/rpc/is_admin", { method: "POST", body: JSON.stringify({ uid: adminId }) });
-  if (isAdmin !== true) return json({ error: "Admin nai" }, 403);
+  if (isAdmin !== true) return json({ error: "This account is not an admin." }, 403);
 
   const log = (action: string, target: string) => call("/rest/v1/admin_log", {
     method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ admin_id: adminId, action, target }),
   }).catch(() => {});
 
   let body: any = {};
-  try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
+  try { body = await req.json(); } catch { return json({ error: "Invalid request." }, 400); }
   const action = String(body.action || "");
   const uid = String(body.user_id || "");
-  if (uid && !/^[0-9a-f-]{36}$/i.test(uid)) return json({ error: "Bad user id" }, 400);
+  if (uid && !/^[0-9a-f-]{36}$/i.test(uid)) return json({ error: "Invalid user ID." }, 400);
 
   try {
     if (action === "list") {
@@ -97,8 +97,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === "ban" || action === "unban") {
-      if (!uid) return json({ error: "user_id lagbe" }, 400);
-      if (uid === adminId) return json({ error: "Nijeke block kora jabe na" }, 400);
+      if (!uid) return json({ error: "Missing user id." }, 400);
+      if (uid === adminId) return json({ error: "You cannot block your own account." }, 400);
       await call(`/auth/v1/admin/users/${uid}`, {
         method: "PUT", body: JSON.stringify({ ban_duration: action === "ban" ? "876000h" : "none" }),
       });
@@ -107,13 +107,13 @@ Deno.serve(async (req) => {
     }
 
     if (action === "delete") {
-      if (!uid) return json({ error: "user_id lagbe" }, 400);
-      if (uid === adminId) return json({ error: "Nijeke delete kora jabe na" }, 400);
+      if (!uid) return json({ error: "Missing user id." }, 400);
+      if (uid === adminId) return json({ error: "You cannot delete your own account here." }, 400);
       const prof = await call(`/rest/v1/profiles?select=username&id=eq.${uid}`);
       const username = prof && prof[0] ? prof[0].username : null;
-      if (!username) return json({ error: "User paoa jay ni" }, 404);
+      if (!username) return json({ error: "User not found." }, 404);
       if (String(body.confirm || "").toLowerCase() !== username) {
-        return json({ error: "Confirm username mile nai" }, 400);
+        return json({ error: "The username you typed does not match. Nothing was deleted." }, 400);
       }
       const files = await removeAllFiles(uid);
       // deleting the auth user cascades to profiles, keys, memberships, messages and reactions
@@ -122,12 +122,77 @@ Deno.serve(async (req) => {
       return json({ ok: true, files });
     }
 
+    if (action === "detail") {
+      if (!uid) return json({ error: "Missing user id." }, 400);
+      const prof = await call(`/rest/v1/profiles?select=id,username,display_name,bio,created_at,pubkey&id=eq.${uid}`);
+      const p = prof && prof[0];
+      if (!p) return json({ error: "User not found." }, 404);
+      const authUser: any = await call(`/auth/v1/admin/users/${uid}`);
+      const keys = await call(`/rest/v1/user_keys?select=rec_enc&user_id=eq.${uid}`);
+      const memberships = await call(`/rest/v1/conversation_members?select=conversation_id,last_read_at,conversations(type,created_at)&user_id=eq.${uid}`);
+      const convoIds = (memberships || []).map((m: any) => m.conversation_id);
+      const others = convoIds.length
+        ? await call(`/rest/v1/conversation_members?select=conversation_id,user_id,profiles(username,display_name)&conversation_id=in.(${convoIds.join(",")})`)
+        : [];
+      const counts = new Map<string, number>();
+      (others || []).forEach((r: any) => counts.set(r.conversation_id, (counts.get(r.conversation_id) || 0) + 1));
+      const chats = (memberships || []).map((m: any) => {
+        const peers = (others || []).filter((r: any) => r.conversation_id === m.conversation_id && r.user_id !== uid)
+          .map((r: any) => (r.profiles && r.profiles.username) || "?");
+        return {
+          id: m.conversation_id,
+          type: m.conversations ? m.conversations.type : "?",
+          createdAt: m.conversations ? m.conversations.created_at : null,
+          members: counts.get(m.conversation_id) || 0,
+          peers,
+          lastRead: m.last_read_at || null,
+        };
+      });
+      const msgs = await call(`/rest/v1/messages?select=kind,created_at,deleted,attachment_path&sender_id=eq.${uid}&order=created_at.desc&limit=5000`);
+      const byKind: Record<string, number> = {};
+      let deleted = 0;
+      let mediaFiles = 0;
+      for (const m of msgs || []) {
+        byKind[m.kind] = (byKind[m.kind] || 0) + 1;
+        if (m.deleted) deleted++;
+        if (m.attachment_path) mediaFiles++;
+      }
+      const storage = await call(`/storage/v1/object/list/${BUCKET}`, {
+        method: "POST", body: JSON.stringify({ prefix: uid, limit: 1000, offset: 0 }),
+      }).catch(() => []);
+      let bytes = 0;
+      for (const f of storage || []) bytes += Number(f && f.metadata && f.metadata.size) || 0;
+      const blocksOut = await call(`/rest/v1/blocks?select=blocked&blocker=eq.${uid}`);
+      const blocksIn = await call(`/rest/v1/blocks?select=blocker&blocked=eq.${uid}`);
+      const push = await call(`/rest/v1/push_subscriptions?select=endpoint&user_id=eq.${uid}`);
+      const banned = !!authUser.banned_until && Date.parse(authUser.banned_until) > Date.now();
+      await log("view", p.username + " (" + uid + ")");
+      return json({
+        profile: {
+          id: p.id, username: p.username, displayName: p.display_name, bio: p.bio || "",
+          createdAt: p.created_at, email: authUser.email || null,
+          lastSignIn: authUser.last_sign_in_at || null, emailConfirmed: !!authUser.email_confirmed_at,
+          banned, bannedUntil: banned ? authUser.banned_until : null,
+          encryptionKey: !!p.pubkey, recoveryKey: !!(keys && keys[0] && keys[0].rec_enc),
+          isAdmin: await call(`/rest/v1/admins?select=user_id&user_id=eq.${uid}`).then((r: any) => (r || []).length > 0),
+        },
+        activity: {
+          messages: (msgs || []).length, messagesCapped: (msgs || []).length >= 5000,
+          byKind, deleted, mediaFiles,
+          pushDevices: (push || []).length,
+        },
+        storage: { files: (storage || []).length, bytes },
+        blocks: { blocked: (blocksOut || []).length, blockedBy: (blocksIn || []).length },
+        chats,
+      });
+    }
+
     if (action === "log") {
       const rows = await call("/rest/v1/admin_log?select=action,target,created_at&order=created_at.desc&limit=100");
       return json({ log: rows || [] });
     }
 
-    return json({ error: "Ei action ta jane na" }, 400);
+    return json({ error: "Unknown action." }, 400);
   } catch (e) {
     return json({ error: (e as Error).message || "Server error" }, 500);
   }
