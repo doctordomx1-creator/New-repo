@@ -401,6 +401,65 @@
   }
 
   // loads my profile + conversations, then shows the chat UI
+  /* ================= push notifications =================
+     Android (Capacitor): FCM token is saved in device_tokens; the server pushes
+     "New message" / "Incoming call" even when the app is closed.
+     Browser: Web Push subscriptions (push_subscriptions) are used by the server too. */
+  const FCM_TOKEN_KEY = 'ermoto_fcm_token';
+  let pendingOpen = null;
+
+  // Fire-and-forget: asks the server to notify the other members of a chat.
+  function pushNotify(cid, kind = 'message') {
+    sb.auth.getSession().then(({ data: { session } }) => {
+      if (!session) return;
+      return fetch(cfg.SUPABASE_URL + '/functions/v1/notify-push', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: cfg.SUPABASE_KEY, authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ cid, kind }),
+      });
+    }).catch(() => {});
+  }
+
+  function openPendingChat(tries = 0) {
+    if (!pendingOpen) return;
+    const c = state.convos.find((x) => x.id === pendingOpen);
+    if (c) { pendingOpen = null; openConvo(c.id); return; }
+    if (tries < 20) setTimeout(() => openPendingChat(tries + 1), 500);
+  }
+
+  async function removeDeviceToken() {
+    const t = localStorage.getItem(FCM_TOKEN_KEY);
+    if (!t) return;
+    localStorage.removeItem(FCM_TOKEN_KEY);
+    await sb.from('device_tokens').delete().eq('token', t).then(() => {}, () => {});
+  }
+
+  async function initNativePush() {
+    const Cap = window.Capacitor;
+    if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
+    const P = Cap.Plugins && Cap.Plugins.PushNotifications;
+    if (!P) return;
+    // Android notification channels: heads-up with sound for messages, max priority for calls
+    await P.createChannel({ id: 'messages', name: 'Messages', description: 'New chat messages', importance: 4, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
+    await P.createChannel({ id: 'calls', name: 'Calls', description: 'Incoming calls', importance: 5, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
+    let perm = await P.checkPermissions();
+    if (perm.receive === 'prompt') perm = await P.requestPermissions();
+    if (perm.receive !== 'granted') return;
+    P.addListener('registration', async (tok) => {
+      if (!state.me) return;
+      const prev = localStorage.getItem(FCM_TOKEN_KEY);
+      if (prev && prev !== tok.value) await sb.from('device_tokens').delete().eq('token', prev).then(() => {}, () => {});
+      localStorage.setItem(FCM_TOKEN_KEY, tok.value);
+      await sb.from('device_tokens').upsert({ token: tok.value, user_id: state.me.id, platform: 'android' }).then(() => {}, () => {});
+    });
+    P.addListener('registrationError', () => toast('Notification setup hoyni. Internet check koro.'));
+    P.addListener('pushNotificationActionPerformed', (a) => {
+      const cid = a && a.notification && a.notification.data && a.notification.data.cid;
+      if (cid) { pendingOpen = cid; openPendingChat(); }
+    });
+    await P.register();
+  }
+
   async function startApp(uid) {
     const { data, error } = await sb.from('profiles').select('*').eq('id', uid).single();
     if (error || !data) throw new Error('Profile paoa jay ni. Abar login koro.');
@@ -410,6 +469,7 @@
     state.hidden = new Set(JSON.parse(localStorage.getItem('ermoto_hidden:' + uid) || '[]'));
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
+    initNativePush().catch(() => {});
     await loadConvos();
     buildShell();
     connectRealtime();
@@ -425,6 +485,7 @@
         return m ? m.displayName : T('Friend');
       },
       logCall: (cid, body) => sendPayload(cid, { kind: 'call', body }).then((m) => onNewMessage(m)),
+      pushCall: (cid) => pushNotify(cid, 'call'),
       t: T,
     });
   }
@@ -712,6 +773,7 @@
   }
 
   async function logout() {
+    await removeDeviceToken();
     await sb.auth.signOut();
     handleSignedOut();
   }
@@ -1265,6 +1327,7 @@
       throw /row-level/i.test(error.message || '') ? new Error(T('Ei chat e message pathano jacche na')) : fail(error);
     }
     if (reply) { state.replyTo = null; renderReplyBar(); }
+    if (kind !== 'call') pushNotify(cid, 'message');
     return decodeMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar }, key);
   }
 
