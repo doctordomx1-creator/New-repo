@@ -8,7 +8,9 @@
   });
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
-  const PIN_RE = /^\d{6,12}$/;
+  // Secret passphrase: 10-64 characters. A 6-digit PIN can be brute-forced offline, so it is not accepted.
+  const PIN_RE = /^.{10,64}$/u;
+  const PIN_HELP = 'Secret passphrase 10-64 character hote hobe (letter, number, symbol jeta khushi)';
   const LOCKED_TEXT = '🔒 Ei message ta ei device e kholte parchi na';
   const LEGACY_CHAT = 'Ei chat ta purono (encrypted na). Notun chat shuru koro.';
   const chatKeys = new Map();            // conversationId -> AES chat key (memory only)
@@ -291,8 +293,8 @@
       !isLogin ? labelled('Tomar naam (display name)', h('input', { name: 'displayName', placeholder: 'jemon: Rahim Ahmed', maxlength: 40, required: true, autocomplete: 'name' })) : null,
       labelled('Username', h('input', { name: 'username', placeholder: 'a-z, 0-9, _ (jemon rahim_01)', maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
       labelled('Password', h('input', { name: 'password', type: 'password', placeholder: 'kompokhe 6 character', maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
-      !isLogin ? labelled('Secret PIN (6-12 ta digit)', h('input', { name: 'pin', type: 'password', inputmode: 'numeric', placeholder: 'jemon: 123456', maxlength: 12, required: true, autocomplete: 'new-password' })) : null,
-      !isLogin ? h('small', { class: 'muted' }, 'PIN diye tomar message encrypted hoy. PIN bhule gele notun device e purono message kholbe na. Kauke dibe na.') : null,
+      !isLogin ? labelled('Secret passphrase (10+ character)', h('input', { name: 'pin', type: 'password', placeholder: 'jemon: moto-ride-2026', minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
+      !isLogin ? h('small', { class: 'muted' }, 'Ei passphrase diye tomar message encrypted hoy. Bhule gele notun device e purono message kholbe na. Kauke dibe na, kothao likhe rakho.') : null,
       error ? h('div', { class: 'error' }, error) : null,
       h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : 'Account toiri koro'));
 
@@ -307,8 +309,8 @@
         if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username 3-20 character, shudhu a-z, 0-9 ar _');
         if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Naam 1-40 character hote hobe');
         if (password.length < 6) throw new Error('Password kompokhe 6 character hote hobe');
-        const pin = String(data.pin || '').trim();
-        if (!isLogin && !PIN_RE.test(pin)) throw new Error('PIN 6-12 ta digit (0-9) hote hobe');
+        const pin = String(data.pin || '');
+        if (!isLogin && !PIN_RE.test(pin)) throw new Error(PIN_HELP);
         btn.disabled = true;
         btn.textContent = 'Opekkha koro...';
         if (isLogin) {
@@ -380,15 +382,15 @@
   function askPin(mode, error = '') {
     return new Promise((resolve) => {
       const setup = mode === 'setup';
-      const input = h('input', { name: 'pin', type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'off', placeholder: '6-12 ta digit', required: true });
+      const input = h('input', { name: 'pin', type: 'password', maxlength: 64, autocomplete: 'off', placeholder: '10+ character', required: true });
       const form = h('form', { class: 'auth-form' },
-        h('h2', {}, setup ? 'Secret PIN set koro' : 'PIN diye message unlock koro'),
+        h('h2', {}, setup ? 'Secret passphrase set koro' : 'Passphrase diye message unlock koro'),
         h('p', { class: 'muted' }, setup
-          ? 'Ei PIN diye tomar message encrypted hobe. PIN bhule gele notun device e purono message kholbe na.'
-          : 'Ei device e tomar chat key nai. Account er PIN din.'),
-        labelled(setup ? 'Notun PIN (6-12 ta digit)' : 'PIN', input),
+          ? 'Ei passphrase diye tomar message encrypted hobe. Bhule gele notun device e purono message kholbe na.'
+          : 'Ei device e tomar chat key nai. Account er passphrase din.'),
+        labelled(setup ? 'Notun passphrase (10+ character)' : 'Passphrase', input),
         error ? h('div', { class: 'error' }, error) : null,
-        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'PIN save koro' : 'Unlock'),
+        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
         h('button', {
           class: 'btn ghost wide', type: 'button',
           onclick: async () => {
@@ -399,8 +401,8 @@
         }, 'Logout'));
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        const pin = input.value.trim();
-        if (!PIN_RE.test(pin)) return askPin(mode, 'PIN 6-12 ta digit hote hobe').then(resolve);
+        const pin = input.value;
+        if (!PIN_RE.test(pin)) return askPin(mode, PIN_HELP).then(resolve);
         resolve(pin);
       });
       $('#root').replaceChildren(h('div', { class: 'auth-wrap' },
@@ -423,7 +425,7 @@
             id = await EC.restoreIdentity(pin, row.enc_privkey, row.pin_salt);
             break;
           } catch {
-            pin = await askPin('restore', 'PIN bhul. Abar chesta koro.');
+            pin = await askPin('restore', 'Passphrase bhul. Abar chesta koro.');
           }
         }
         await EC.local.set('identity', uid, id);

@@ -12,7 +12,7 @@
   const subtle = crypto.subtle;
   const enc = new TextEncoder();
   const dec = new TextDecoder();
-  const PBKDF2_ITERATIONS = 310000;
+  const PBKDF2_ITERATIONS = 600000; // OWASP 2023 minimum for PBKDF2-SHA256
   const PREFIX = 'e1:';            // legacy: plain AES-GCM
   const PREFIX_Z = 'e2:';          // current: deflate, then AES-GCM (saves space on text)
   const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
