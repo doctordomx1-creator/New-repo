@@ -242,6 +242,7 @@
       kind: r.kind || 'text',
       body: u.body,
       attachment: u.attachment,
+      attachmentPath: r.attachment_path || null,
       duration: u.duration,
       pendingMedia: u.pendingMedia,
       deleted: !!r.deleted,
@@ -258,13 +259,18 @@
     let title = r.name;
     let avatar = null;
     let otherUserId = null;
+    const wrappedKey = r.my_key || null;
+    if (r.type === 'group' && EC.isSealed(r.name)) {
+      const gk = await keyFor(r.id, wrappedKey).catch(() => null);
+      const opened = gk ? await EC.openJSON(gk, r.name, 'group-name').catch(() => null) : null;
+      title = opened && opened.n ? opened.n : '🔒 Group';
+    }
     if (r.type === 'direct') {
       const o = members.find((m) => m.id !== me);
       title = o ? o.displayName : 'Unknown user';
       avatar = o ? o.avatar : null;
       otherUserId = o ? o.id : null;
     }
-    const wrappedKey = r.my_key || null;
     let lastMessage = null;
     if (r.last_message) {
       const lm = r.last_message;
@@ -1200,13 +1206,28 @@
     if (!confirm('Ei message ta delete korbe?')) return;
     const { data, error } = await sb.rpc('delete_message', { mid: id });
     if (error) return toast(fail(error).message);
-    if (data) sb.storage.from(BUCKET).remove([data]).catch(() => {});
+    if (data) await removeObject(data);
     applyDeleted(id, state.activeId);
+  }
+
+  // Removes a storage object. Retries 3 times, because a silent failure would leave ciphertext behind.
+  async function removeObject(path) {
+    for (let i = 0; i < 3; i++) {
+      const { error } = await sb.storage.from(BUCKET).remove([path]);
+      if (!error) return true;
+      await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    }
+    toast('File server theke mucha jay ni. Abar chesta koro.');
+    return false;
   }
 
   function applyDeleted(id, cid) {
     const m = state.messages.find((x) => x.id === id);
-    if (m) { m.deleted = true; m.body = null; m.attachment = null; }
+    if (m && m.attachmentPath && mediaUrls.has(m.attachmentPath)) {
+      URL.revokeObjectURL(mediaUrls.get(m.attachmentPath));
+      mediaUrls.delete(m.attachmentPath);
+    }
+    if (m) { m.deleted = true; m.body = null; m.attachment = null; m.attachmentPath = null; }
     if (cid === state.activeId) renderMessageList();
     refreshConvos();
   }
@@ -1506,8 +1527,10 @@
         const key = await EC.newChatKey();
         const wraps = { [state.me.id]: await EC.wrapChatKey(key, state.me.pubkey) };
         for (const u of members) wraps[u.id] = await EC.wrapChatKey(key, u.pubkey);
+        // the group name is sealed with the chat key, so the server never sees it
+        const sealedName = await EC.sealJSON(key, { n: name }, 'group-name');
         const { data, error } = await sb.rpc('create_group_conversation', {
-          group_name: name, member_ids: members.map((u) => u.id), wraps,
+          group_name: sealedName, member_ids: members.map((u) => u.id), wraps,
         });
         if (error) throw fail(error);
         chatKeys.set(data, key);
