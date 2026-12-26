@@ -38,6 +38,7 @@
   };
 
   const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+  const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
   const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
   const EMOJIS = ['😀', '😂', '😍', '🥰', '😎', '😊', '😢', '😡', '😘', '🤔',
     '😅', '🥳', '😴', '🤩', '😜', '🥺', '👍', '👎', '👏', '🙏',
@@ -198,19 +199,25 @@
 
   // Turns a stored row into displayable fields. Rows written before E2EE have plaintext in body.
   async function unpackRow(r, cid, key, full) {
-    if (r.deleted) return { body: null, attachment: null, duration: null, locked: false };
+    if (r.deleted) return { body: null, attachment: null, duration: null, locked: false, pendingMedia: null };
     if (!EC.isSealed(r.body)) {
       return { body: r.body || null, attachment: full ? attachUrl(r.attachment_path) : null,
-        duration: r.duration || null, locked: false };
+        duration: r.duration || null, locked: false, pendingMedia: null };
     }
-    if (!key) return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true };
+    if (!key) return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true, pendingMedia: null };
     let p;
-    try { p = await EC.openJSON(key, r.body, cid); } catch { return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true }; }
+    try { p = await EC.openJSON(key, r.body, cid); } catch { return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true, pendingMedia: null }; }
     let attachment = null;
+    let pendingMedia = null;
     if (full && r.attachment_path) {
-      try { attachment = await mediaUrl(r.attachment_path, p); } catch { attachment = null; }
+      if (r.kind === 'video' && !mediaUrls.has(r.attachment_path)) {
+        // videos can be large: download and decrypt only when the user taps play
+        pendingMedia = { path: r.attachment_path, p };
+      } else {
+        try { attachment = await mediaUrl(r.attachment_path, p); } catch { attachment = null; }
+      }
     }
-    return { body: p.b || null, attachment, duration: p.d || null, locked: false };
+    return { body: p.b || null, attachment, duration: p.d || null, locked: false, pendingMedia };
   }
 
   // Normalizes a message row (from REST or realtime) into the UI shape.
@@ -228,6 +235,7 @@
       body: u.body,
       attachment: u.attachment,
       duration: u.duration,
+      pendingMedia: u.pendingMedia,
       deleted: !!r.deleted,
       locked: u.locked,
       createdAt: r.created_at,
@@ -341,6 +349,19 @@
     await loadConvos();
     buildShell();
     connectRealtime();
+    window.ERCalls.init({
+      sb,
+      EC,
+      me: () => state.me,
+      chatKeyFor,
+      toast,
+      nameOf: (cid, uid) => {
+        const c = state.convos.find((x) => x.id === cid);
+        const m = c && c.members.find((x) => x.id === uid);
+        return m ? m.displayName : 'Friend';
+      },
+      logCall: (cid, body) => sendPayload(cid, { kind: 'call', body }).then((m) => onNewMessage(m)),
+    });
   }
 
   /* ----- identity keys (PIN) ----- */
@@ -424,6 +445,7 @@
   function handleSignedOut() {
     if (state.chan) { sb.removeChannel(state.chan); state.chan = null; }
     stopRecording(false);
+    if (window.ERCalls) window.ERCalls.stop();
     chatKeys.clear();
     mediaUrls.forEach((u) => URL.revokeObjectURL(u));
     mediaUrls.clear();
@@ -520,6 +542,7 @@
     if (last.deleted) return who + 'Message delete kora hoyeche';
     if (last.kind === 'image') return who + '📷 ' + (last.body || 'Photo');
     if (last.kind === 'audio') return who + '🎤 Voice message';
+    if (last.kind === 'video') return who + '🎥 ' + (last.body || 'Video');
     return who + (last.body || '');
   }
 
@@ -661,6 +684,7 @@
     ta.value = state.drafts[c.id] || '';
 
     const fileInput = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: onImagePicked });
+    const videoInput = h('input', { type: 'file', accept: 'video/*', class: 'hidden', onchange: onVideoPicked });
     const emojiPanel = h('div', { class: 'emoji-panel hidden' },
       EMOJIS.map((em) => h('button', { type: 'button', title: em, onclick: () => insertEmoji(em) }, em)));
     const list = h('div', { id: 'messages', class: 'messages' });
@@ -675,13 +699,15 @@
       },
     },
       h('button', { type: 'button', class: 'tool', title: 'Photo pathao', onclick: () => fileInput.click() }, '📎'),
+      h('button', { type: 'button', class: 'tool', title: 'Video pathao (max 25MB)', onclick: () => videoInput.click() }, '🎥'),
       h('button', { type: 'button', class: 'tool', title: 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, '😊'),
       ta,
       h('div', { class: 'rec-info' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00')),
       h('button', { type: 'button', class: 'tool mic', title: 'Voice message (click chapo shuru, abar chapo pathate)', onclick: () => startRecording(c.id) }, '🎤'),
       h('button', { type: 'button', class: 'tool cancel', title: 'Cancel', onclick: () => stopRecording(false) }, '✕'),
       h('button', { class: 'btn primary send', type: 'submit', title: 'Pathao' }, '➤'),
-      fileInput);
+      fileInput,
+      videoInput);
 
     box.replaceChildren(
       h('header', { id: 'chat-head', class: 'chat-head' }),
@@ -705,6 +731,8 @@
         class: 'chat-title',
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
       }, h('b', {}, c.title), h('small', { id: 'chat-sub' }, subtitleText(c))),
+      c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Audio call', onclick: () => window.ERCalls.start(c, false) }, '📞') : null,
+      c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Video call', onclick: () => window.ERCalls.start(c, true) }, '🎥') : null,
       c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Ei group ta delete (ei device theke chole jao)', onclick: () => deleteChat(c.id) }, '🗑') : null);
   }
 
@@ -752,12 +780,36 @@
           h('img', { src: m.attachment, alt: 'Photo', loading: 'lazy' })),
         m.body ? h('div', { class: 'text' }, m.body) : null);
     }
+    if (m.kind === 'video') {
+      if (m.attachment) {
+        return h('div', { class: 'media' },
+          h('video', { controls: true, playsinline: true, preload: 'metadata', src: m.attachment }),
+          m.body ? h('div', { class: 'text' }, m.body) : null);
+      }
+      if (m.pendingMedia) {
+        return h('div', { class: 'media' },
+          h('button', { class: 'btn ghost', type: 'button', onclick: () => loadVideo(m) },
+            '▶ Video dekho' + (m.duration ? ' (' + fmtDur(m.duration) + ')' : '')),
+          m.body ? h('div', { class: 'text' }, m.body) : null);
+      }
+      return h('div', { class: 'text' }, m.body || 'Video load hocche na');
+    }
     if (m.kind === 'audio') {
       return h('div', { class: 'audio' },
         h('audio', { controls: true, preload: 'metadata', src: m.attachment }),
         m.duration ? h('small', { class: 'muted' }, fmtDur(m.duration)) : null);
     }
     return h('div', { class: 'text' }, m.body);
+  }
+
+  async function loadVideo(m) {
+    if (!m.pendingMedia) return;
+    try {
+      toast('Video load hocche...');
+      m.attachment = await mediaUrl(m.pendingMedia.path, m.pendingMedia.p);
+      m.pendingMedia = null;
+      renderMessageList();
+    } catch (e) { toast(e.message || 'Video load hocche na'); }
   }
 
   function msgNode(m, prev, isGroup) {
@@ -955,6 +1007,37 @@
     } catch (err) { toast(err.message); }
   }
 
+  // Video: encrypted as one file. Max 25 MB (no in-browser re-encoding yet).
+  function videoDuration(file) {
+    return new Promise((resolve) => {
+      const v = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      v.preload = 'metadata';
+      v.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(Math.round(v.duration) || null); };
+      v.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      v.src = url;
+    });
+  }
+
+  async function onVideoPicked(e) {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('video/')) return toast('Shudhu video pathano jay');
+    if (f.size > VIDEO_MAX_BYTES) return toast('Video 25MB er beshi hole na. Chhoto video pathao.');
+    const cid = state.activeId;
+    const ta = $('#composer textarea');
+    const caption = (ta && ta.value.trim()) || '';
+    try {
+      toast('Video encrypt kore pathano hocche...');
+      const duration = await videoDuration(f);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const m = await sendPayload(cid, { kind: 'video', body: caption, media: bytes, mime: f.type || 'video/mp4', duration });
+      if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
+      onNewMessage(m);
+    } catch (err) { toast(err.message); }
+  }
+
   /* ----- voice recording ----- */
   function setRecording(on) {
     const form = $('#composer');
@@ -1038,6 +1121,7 @@
     let body;
     if (m.kind === 'image') body = '📷 Photo';
     else if (m.kind === 'audio') body = '🎤 Voice message';
+    else if (m.kind === 'video') body = '🎥 Video';
     else body = (c && c.type === 'group' ? m.senderName + ': ' : '') + (m.body || '');
     try {
       const n = new Notification(title, { body, icon: '/logo.svg', tag: 'ermoto-' + m.conversationId });

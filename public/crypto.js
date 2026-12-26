@@ -13,7 +13,8 @@
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   const PBKDF2_ITERATIONS = 310000;
-  const PREFIX = 'e1:';
+  const PREFIX = 'e1:';            // legacy: plain AES-GCM
+  const PREFIX_Z = 'e2:';          // current: deflate, then AES-GCM (saves space on text)
   const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
 
   /* ---------- bytes <-> base64 ---------- */
@@ -38,7 +39,7 @@
     return out;
   }
   const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
-  const isSealed = (s) => typeof s === 'string' && s.startsWith(PREFIX);
+  const isSealed = (s) => typeof s === 'string' && (s.startsWith(PREFIX) || s.startsWith('e2:'));
 
   /* ---------- PIN -> key ---------- */
   async function derivePinKey(pin, salt) {
@@ -126,28 +127,47 @@
     return subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
   }
 
+  /* ---------- compression (before encryption) ---------- */
+  async function deflate(bytes) {
+    const cs = new CompressionStream('deflate-raw');
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  }
+  async function inflate(bytes) {
+    const ds = new DecompressionStream('deflate-raw');
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+
   /* ---------- message payloads ---------- */
   // aad binds the ciphertext to its conversation, so it cannot be moved to another chat.
+  // Plaintext is deflated first, so text messages take less storage.
   async function sealJSON(chatKey, obj, aad) {
     const iv = randomBytes(12);
+    const z = await deflate(enc.encode(JSON.stringify(obj)));
     const ct = new Uint8Array(await subtle.encrypt(
       { name: 'AES-GCM', iv, additionalData: enc.encode(aad) },
       chatKey,
-      enc.encode(JSON.stringify(obj)),
+      z,
     ));
-    return PREFIX + b64(concat(iv, ct));
+    return PREFIX_Z + b64(concat(iv, ct));
   }
 
   // Returns the object, or null when the stored value is legacy plaintext (not sealed).
   async function openJSON(chatKey, str, aad) {
     if (!isSealed(str)) return null;
-    const data = unb64(str.slice(PREFIX.length));
-    const pt = await subtle.decrypt(
+    const compressed = str.startsWith(PREFIX_Z);
+    const data = unb64(str.slice(PREFIX.length)); // both prefixes are 3 chars
+    const pt = new Uint8Array(await subtle.decrypt(
       { name: 'AES-GCM', iv: data.slice(0, 12), additionalData: enc.encode(aad) },
       chatKey,
       data.slice(12),
-    );
-    return JSON.parse(dec.decode(pt));
+    ));
+    return JSON.parse(dec.decode(compressed ? await inflate(pt) : pt));
   }
 
   /* ---------- media files ---------- */
