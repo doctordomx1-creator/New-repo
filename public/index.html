@@ -11,6 +11,32 @@
   <link rel="icon" href="/logo.svg" type="image/svg+xml" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/lite.css" />
+  <script src="/lite-config.js"></script>
+  <script>
+  /* Old WebViews (Android 4-7, Chrome 58) miss some DOM/JS APIs. Add the small ones we use. */
+  (function () {
+    if (!Element.prototype.replaceChildren) {
+      Element.prototype.replaceChildren = function () {
+        while (this.firstChild) this.removeChild(this.firstChild);
+        for (var i = 0; i < arguments.length; i++) {
+          var c = arguments[i];
+          this.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+        }
+      };
+    }
+    if (!Array.prototype.flat) {
+      Array.prototype.flat = function () {
+        var out = [];
+        for (var i = 0; i < this.length; i++) {
+          if (Array.isArray(this[i])) out.push.apply(out, this[i]); else out.push(this[i]);
+        }
+        return out;
+      };
+    }
+    if (window.ER_LITE) document.documentElement.className += ' lite';
+  })();
+  </script>
 </head>
 <body>
   <div id="conn" class="conn hidden"></div>
