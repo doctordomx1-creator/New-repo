@@ -2,6 +2,14 @@ apply plugin: 'com.android.application'
 
 android {
     namespace "com.ermoto.app"
+    // Android 6.0 (and the old Samsung J700H) only accepts the v1 (JAR) signature.
+    // Enable v1 and v2 so the APK installs on old phones instead of "There was a problem parsing the package".
+    signingConfigs {
+        debug {
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.ermoto.app"
