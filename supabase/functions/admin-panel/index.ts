@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
       const prof = await call(`/rest/v1/profiles?select=username&id=eq.${uid}`);
       const username = prof && prof[0] ? prof[0].username : null;
       if (!username) return json({ error: "User not found." }, 404);
-      if (String(body.confirm || "").toLowerCase() !== username) {
+      if (String(body.confirm || "").trim().toLowerCase() !== username) {
         return json({ error: "The username you typed does not match. Nothing was deleted." }, 400);
       }
       const files = await removeAllFiles(uid);
@@ -168,14 +168,13 @@ Deno.serve(async (req) => {
         if (m.deleted) deleted++;
         if (m.attachment_path) mediaFiles++;
       }
-      const storage = await call(`/storage/v1/object/list/${BUCKET}`, {
-        method: "POST", body: JSON.stringify({ prefix: uid, limit: 1000, offset: 0 }),
-      }).catch(() => []);
+      const storage = await listFolder(uid).catch(() => []);
       let bytes = 0;
       for (const f of storage || []) bytes += Number(f && f.metadata && f.metadata.size) || 0;
       const blocksOut = await call(`/rest/v1/blocks?select=blocked&blocker=eq.${uid}`);
       const blocksIn = await call(`/rest/v1/blocks?select=blocker&blocked=eq.${uid}`);
       const push = await call(`/rest/v1/push_subscriptions?select=endpoint&user_id=eq.${uid}`);
+      const adminRow = await call(`/rest/v1/admins?select=user_id&user_id=eq.${uid}`);
       const banned = !!authUser.banned_until && Date.parse(authUser.banned_until) > Date.now();
       await log("view", p.username + " (" + uid + ")");
       return json({
@@ -185,7 +184,7 @@ Deno.serve(async (req) => {
           lastSignIn: authUser.last_sign_in_at || null, emailConfirmed: !!authUser.email_confirmed_at,
           banned, bannedUntil: banned ? authUser.banned_until : null,
           encryptionKey: !!p.pubkey, recoveryKey: !!(keys && keys[0] && keys[0].rec_enc),
-          isAdmin: await call(`/rest/v1/admins?select=user_id&user_id=eq.${uid}`).then((r: any) => (r || []).length > 0),
+          isAdmin: (adminRow || []).length > 0,
         },
         activity: {
           messages: (msgs || []).length, messagesCapped: (msgs || []).length >= 5000,
