@@ -162,7 +162,10 @@
   }
 
   /* ---------- compression (before encryption) ---------- */
+  // Old WebViews (Android 4-7) have no CompressionStream; use the bundled pure-JS fflate (raw deflate, same bytes).
+  const hasStreams = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
   async function deflate(bytes) {
+    if (!hasStreams) return window.fflate.deflateSync(bytes, { level: 6 });
     const cs = new CompressionStream('deflate-raw');
     const writer = cs.writable.getWriter();
     writer.write(bytes);
@@ -170,6 +173,7 @@
     return new Uint8Array(await new Response(cs.readable).arrayBuffer());
   }
   async function inflate(bytes) {
+    if (!hasStreams) return window.fflate.inflateSync(bytes);
     const ds = new DecompressionStream('deflate-raw');
     const writer = ds.writable.getWriter();
     writer.write(bytes);

@@ -1656,12 +1656,15 @@
   let typingOn = false;
 
   function sendTyping(cid, isTyping) {
-    if (!state.chan || !state.chanReady) return;
-    state.chan.send({
-      type: 'broadcast',
-      event: 'typing',
-      payload: { conversationId: cid, userId: state.me.id, displayName: state.me.displayName, isTyping },
-    });
+    if (!state.chan || !state.chanReady || state.chan.state !== 'joined') return;
+    // typing is best effort: never surface a send error (it appeared as a red "Promise error" box)
+    try {
+      Promise.resolve(state.chan.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { conversationId: cid, userId: state.me.id, displayName: state.me.displayName, isTyping },
+      })).catch(() => {});
+    } catch (e) { /* ignore */ }
   }
 
   function typingPing() {
