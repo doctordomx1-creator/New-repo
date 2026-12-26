@@ -89,6 +89,40 @@
     return subtle.importKey('pkcs8', pkcs8, ECDH, false, ['deriveBits']);
   }
 
+  /* ---------- re-wrapping the private key (passphrase change, recovery key) ---------- */
+  // Returns the PKCS#8 private key bytes, unwrapped with the given secret. Wrong secret throws.
+  async function unwrapPkcs8(secret, encPrivkey, saltB64) {
+    const data = unb64(encPrivkey);
+    const wrapKey = await derivePinKey(secret, unb64(saltB64));
+    try {
+      return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, wrapKey, data.slice(12)));
+    } catch {
+      throw new Error('Passphrase bhul. Abar chesta koro.');
+    }
+  }
+
+  // Wraps PKCS#8 bytes with a secret. Returns the stored encrypted blob and its salt.
+  async function wrapPkcs8(secret, pkcs8) {
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const wrapKey = await derivePinKey(secret, salt);
+    const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, pkcs8));
+    return { enc: b64(concat(iv, ct)), salt: b64(salt) };
+  }
+
+  async function importPkcs8(pkcs8) {
+    return subtle.importKey('pkcs8', pkcs8, ECDH, false, ['deriveBits']);
+  }
+
+  // Recovery phrase: 24 characters from a 32-letter alphabet (about 120 bits), shown once to the user.
+  function newRecoveryPhrase() {
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'; // 32 symbols: 256 % 32 === 0, no bias
+    const bytes = randomBytes(24);
+    let s = '';
+    for (const x of bytes) s += alphabet[x % alphabet.length];
+    return s.match(/.{1,6}/g).join('-');
+  }
+
   /* ---------- chat key wrapping ---------- */
   async function ecdhWrapKey(privateKey, publicKey) {
     const bits = await subtle.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
@@ -230,6 +264,7 @@
     newChatKey, wrapChatKey, unwrapChatKey,
     sealJSON, openJSON,
     sealFile, openFile,
+    unwrapPkcs8, wrapPkcs8, importPkcs8, newRecoveryPhrase,
     local,
   };
 })();

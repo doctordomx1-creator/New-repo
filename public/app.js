@@ -39,6 +39,10 @@
     notified: new Set(),
     profiles: new Map(),      // userId -> {displayName, avatar}
     filter: 'all',            // chat list filter: all | unread | groups
+    replyTo: null,            // message being replied to: {conversationId, payload}
+    hidden: new Set(),        // message ids hidden on this device only
+    blocked: new Set(),       // user ids I blocked
+    reads: new Map(),         // userId -> last_read_at (ms) for the active chat
   };
 
   const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -225,7 +229,7 @@
         try { attachment = await mediaUrl(r.attachment_path, p); } catch { attachment = null; }
       }
     }
-    return { body: p.b || null, attachment, duration: p.d || null, locked: false, pendingMedia };
+    return { body: p.b || null, attachment, duration: p.d || null, locked: false, pendingMedia, reply: p.r || null };
   }
 
   // Normalizes a message row (from REST or realtime) into the UI shape.
@@ -245,6 +249,7 @@
       attachmentPath: r.attachment_path || null,
       duration: u.duration,
       pendingMedia: u.pendingMedia,
+      reply: u.reply || null,
       deleted: !!r.deleted,
       locked: u.locked,
       createdAt: r.created_at,
@@ -360,6 +365,9 @@
     state.me = toProfile(data);
     cacheProfile(state.me);
     await ensureIdentity(uid);
+    state.hidden = new Set(JSON.parse(localStorage.getItem('ermoto_hidden:' + uid) || '[]'));
+    const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
+    state.blocked = new Set((blk || []).map((r) => r.blocked));
     await loadConvos();
     buildShell();
     connectRealtime();
@@ -377,6 +385,185 @@
       logCall: (cid, body) => sendPayload(cid, { kind: 'call', body }).then((m) => onNewMessage(m)),
       t: T,
     });
+  }
+
+  /* ----- reply, hide, read ticks ----- */
+  function replyPreview(m) {
+    if (m.kind === 'image') return '📷 Photo';
+    if (m.kind === 'video') return '🎥 Video';
+    if (m.kind === 'audio') return '🎤 Voice message';
+    if (m.kind === 'call') return '📞 Call';
+    return String(m.body || '').slice(0, 80);
+  }
+
+  function setReply(m) {
+    state.replyTo = { conversationId: m.conversationId, payload: { i: m.id, n: m.senderName, t: replyPreview(m) } };
+    renderReplyBar();
+    const ta = $('#composer textarea');
+    if (ta) ta.focus();
+  }
+
+  function renderReplyBar() {
+    const bar = $('#reply-bar');
+    if (!bar) return;
+    const r = state.replyTo && state.replyTo.conversationId === state.activeId ? state.replyTo.payload : null;
+    bar.classList.toggle('hidden', !r);
+    bar.replaceChildren(...(r ? [
+      h('div', { class: 'reply-text' }, h('b', {}, U(r.n)), h('span', {}, U(r.t))),
+      h('button', { class: 'icon-btn', type: 'button', title: 'Reply bondho koro', onclick: () => { state.replyTo = null; renderReplyBar(); } }, '✕'),
+    ] : []));
+  }
+
+  function hideMessage(id) {
+    state.hidden.add(id);
+    localStorage.setItem('ermoto_hidden:' + state.me.id, JSON.stringify([...state.hidden].slice(-2000)));
+    renderMessageList();
+  }
+
+  // Read ticks: a message of mine is "seen" when another member's last_read_at is at or after its time.
+  async function loadReads(cid) {
+    const { data } = await sb.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', cid);
+    state.reads = new Map((data || []).filter((r) => r.last_read_at).map((r) => [r.user_id, Date.parse(r.last_read_at)]));
+    if (cid === state.activeId) renderMessageList();
+  }
+
+  function tickNode(m) {
+    const t = Date.parse(m.createdAt);
+    const seen = [...state.reads.entries()].some(([uid, ts]) => uid !== state.me.id && ts >= t);
+    return h('span', { class: 'ticks' + (seen ? ' seen' : ''), title: seen ? 'Dekha hoyeche' : 'Pathano hoyeche' }, seen ? '✓✓' : '✓');
+  }
+
+  /* ----- passphrase change, recovery key, block ----- */
+  const normPhrase = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  async function changePassphrase(oldPass, newPass) {
+    const me = state.me.id;
+    const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', me).maybeSingle();
+    if (error || !row) throw new Error('Key paoa jay ni');
+    const pk = await EC.unwrapPkcs8(oldPass, row.enc_privkey, row.pin_salt);
+    const w = await EC.wrapPkcs8(newPass, pk);
+    pk.fill(0);
+    const { error: uErr } = await sb.from('user_keys').update({ enc_privkey: w.enc, pin_salt: w.salt }).eq('user_id', me);
+    if (uErr) throw fail(uErr);
+  }
+
+  async function makeRecoveryKey(pass) {
+    const me = state.me.id;
+    const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', me).maybeSingle();
+    if (error || !row) throw new Error('Key paoa jay ni');
+    const pk = await EC.unwrapPkcs8(pass, row.enc_privkey, row.pin_salt);
+    const phrase = EC.newRecoveryPhrase();
+    const w = await EC.wrapPkcs8(normPhrase(phrase), pk);
+    pk.fill(0);
+    const { error: uErr } = await sb.from('user_keys').update({ rec_enc: w.enc, rec_salt: w.salt }).eq('user_id', me);
+    if (uErr) throw fail(uErr);
+    return phrase;
+  }
+
+  // Full-page prompt for the recovery key. Returns the typed text.
+  function askRecovery(error = '') {
+    return new Promise((resolve) => {
+      const input = h('input', { name: 'recovery', autocomplete: 'off', autocapitalize: 'none', placeholder: 'abcdef-ghjkmn-...' });
+      const form = h('form', { class: 'auth-form' },
+        h('h2', {}, 'Recovery key diye kholo'),
+        h('p', { class: 'muted' }, 'Jeta kagoje likhe rakhechile, seta dao. Passphrase er bodole eta diye account kholo.'),
+        labelled('Recovery key', input),
+        error ? h('div', { class: 'error' }, error) : null,
+        h('button', { class: 'btn primary wide', type: 'submit' }, 'Unlock'),
+        h('button', {
+          class: 'btn ghost wide', type: 'button',
+          onclick: async () => {
+            await sb.auth.signOut().catch(() => {});
+            await EC.local.clearAll().catch(() => {});
+            renderAuth();
+          },
+        }, 'Logout'));
+      form.addEventListener('submit', (e) => { e.preventDefault(); resolve(input.value); });
+      $('#root').replaceChildren(h('div', { class: 'auth-wrap' },
+        h('div', { class: 'brand-big' }, logoImg('big'), h('h1', {}, 'ER Moto')),
+        form));
+      input.focus();
+    });
+  }
+
+  // Restores the identity with the recovery key, then asks for a new passphrase.
+  async function recoverIdentity(uid, row) {
+    if (!row.rec_enc) throw new Error('Ei account e recovery key set kora nei. Passphrase diye login koro.');
+    let phrase = await askRecovery();
+    let pk = null;
+    for (;;) {
+      try { pk = await EC.unwrapPkcs8(normPhrase(phrase), row.rec_enc, row.rec_salt); break; }
+      catch { phrase = await askRecovery('Recovery key bhul. Abar chesta koro.'); }
+    }
+    const pin = await askPin('setup', 'Notun passphrase set koro');
+    const w = await EC.wrapPkcs8(pin, pk);
+    const { error } = await sb.from('user_keys').update({ enc_privkey: w.enc, pin_salt: w.salt }).eq('user_id', uid);
+    if (error) throw fail(error);
+    const id = await EC.importPkcs8(pk);
+    pk.fill(0);
+    return id;
+  }
+
+  function openSecurityModal() {
+    const oldIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: 'Ekhon passphrase' });
+    const newIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: 'Notun passphrase (10+ character)' });
+    const newIn2 = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: 'Notun passphrase abar' });
+    const recIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: 'Passphrase' });
+
+    const saveNew = async () => {
+      try {
+        if (!PIN_RE.test(newIn.value)) throw new Error(PIN_HELP);
+        if (newIn.value !== newIn2.value) throw new Error('Duita passphrase mille na');
+        await changePassphrase(oldIn.value, newIn.value);
+        closeModal();
+        toast('Passphrase change hoyeche ✔');
+      } catch (e) { toast(e.message); }
+    };
+
+    const makeRec = async () => {
+      try {
+        const phrase = await makeRecoveryKey(recIn.value);
+        openModal('Recovery key', [
+          h('p', {}, 'Ei key ta kagoje likhe rakho. Passphrase bhule gele ei key diye account kholbe. Kauke dibe na.'),
+          h('div', { class: 'recovery-code' }, phrase),
+        ], [h('button', { class: 'btn primary', onclick: () => { closeModal(); toast('Recovery key save hoyeche'); } }, 'Ami likhe rakhlam')]);
+      } catch (e) { toast(e.message); }
+    };
+
+    const blockedRows = [...state.blocked].map((id) => h('div', { class: 'member-row' },
+      h('div', {}, h('b', {}, U((state.profiles.get(id) || {}).displayName || 'User'))),
+      h('button', { class: 'btn ghost', onclick: () => unblockUser(id) }, 'Unblock')));
+
+    openModal('Security', [
+      h('h3', {}, 'Passphrase change'),
+      labelled('Ekhon passphrase', oldIn),
+      labelled('Notun passphrase', newIn),
+      labelled('Notun passphrase abar', newIn2),
+      h('button', { class: 'btn primary wide', onclick: saveNew }, 'Passphrase change koro'),
+      h('h3', {}, 'Recovery key'),
+      h('p', { class: 'muted' }, 'Passphrase bhule gele ei key diye account kholte parbe.'),
+      labelled('Passphrase (confirm)', recIn),
+      h('button', { class: 'btn wide', onclick: makeRec }, 'Recovery key toiri / notun koro'),
+      h('h3', {}, 'Blocked users'),
+      ...(blockedRows.length ? blockedRows : [h('div', { class: 'muted' }, 'Kauke block kora nai')]),
+    ], []);
+  }
+
+  async function blockUser(id) {
+    if (!confirm('Ei user ke block korbe? Tar sathe notun message hobe na.')) return;
+    const { error } = await sb.from('blocks').insert({ blocker: state.me.id, blocked: id });
+    if (error) return toast(fail(error).message);
+    state.blocked.add(id);
+    closeModal();
+    toast('Block kora hoyeche');
+  }
+
+  async function unblockUser(id) {
+    const { error } = await sb.from('blocks').delete().eq('blocker', state.me.id).eq('blocked', id);
+    if (error) return toast(fail(error).message);
+    state.blocked.delete(id);
+    openSecurityModal();
+    toast('Unblock kora hoyeche');
   }
 
   /* ----- identity keys (PIN) ----- */
@@ -404,6 +591,7 @@
         labelled(setup ? 'Notun passphrase (10+ character)' : 'Passphrase', input),
         error ? h('div', { class: 'error' }, error) : null,
         h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
+        !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, 'Recovery key diye kholo') : null,
         h('button', {
           class: 'btn ghost wide', type: 'button',
           onclick: async () => {
@@ -429,11 +617,12 @@
   async function ensureIdentity(uid) {
     let id = await EC.local.get('identity', uid).catch(() => null);
     if (!id) {
-      const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', uid).maybeSingle();
+      const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt,rec_enc,rec_salt').eq('user_id', uid).maybeSingle();
       if (error) throw fail(error);
       if (row) {
         let pin = await askPin('restore');
         for (;;) {
+          if (pin === null) { id = await recoverIdentity(uid, row); break; }
           try {
             id = await EC.restoreIdentity(pin, row.enc_privkey, row.pin_salt);
             break;
@@ -467,7 +656,8 @@
     myPriv = null;
     EC.local.clearAll().catch(() => {});
     Object.assign(state, {
-      me: null, convos: [], activeId: null, messages: [], hasMore: false,
+      me: null, convos: [], activeId: null, messages: [], hasMore: false, replyTo: null,
+      hidden: new Set(), blocked: new Set(), reads: new Map(),
       online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '',
       notified: new Set(), profiles: new Map(), chanReady: false, wasReady: false,
     });
@@ -655,6 +845,7 @@
   }
 
   async function startDirect(userId) {
+    if (state.blocked.has(userId)) return toast('Ei user ke block kora ache. Unblock korle chat kora jabe.');
     try {
       const { data: other, error: oErr } = await sb.from('profiles').select('pubkey').eq('id', userId).single();
       if (oErr) throw fail(oErr);
@@ -685,6 +876,7 @@
     stopTyping(state.activeId);
     saveDraft();
     state.activeId = id;
+    state.replyTo = null;
     localStorage.setItem('ermoto_active', id);
     state.messages = [];
     state.hasMore = false;
@@ -758,10 +950,13 @@
       h('header', { id: 'chat-head', class: 'chat-head' }),
       list,
       emojiPanel,
+      h('div', { id: 'reply-bar', class: 'reply-bar hidden' }),
       form);
     autoGrow(ta);
     renderHeader();
     renderMessageList();
+    renderReplyBar();
+    loadReads(c.id);
     loadMessages(c.id, true);
   }
 
@@ -807,6 +1002,7 @@
     if (state.hasMore) nodes.push(h('button', { class: 'load-more', onclick: () => loadOlder() }, 'Aro purono message dekho'));
     let prev = null;
     for (const m of state.messages) {
+      if (state.hidden.has(m.id)) continue;
       if (!prev || dayKey(prev.createdAt) !== dayKey(m.createdAt)) {
         nodes.push(h('div', { class: 'day' }, dayLabel(m.createdAt)));
       }
@@ -867,9 +1063,13 @@
         : h('div', { class: 'av-spacer' })) : null,
       h('div', { class: 'bubble' + (m.deleted ? ' deleted' : '') },
         showName ? h('div', { class: 'sender' }, U(m.senderName)) : null,
+        m.reply && !m.deleted ? h('div', { class: 'quote' }, h('b', {}, U(m.reply.n)), h('span', {}, U(m.reply.t))) : null,
         contentNode(m),
         h('div', { class: 'meta' },
-          h('span', {}, fmtTime(m.createdAt)),
+          h('span', { class: 'time' }, fmtTime(m.createdAt)),
+          mine && !m.deleted ? tickNode(m) : null,
+          !m.deleted ? h('button', { class: 'act', title: 'Reply', onclick: () => setReply(m) }, '↩') : null,
+          !m.deleted ? h('button', { class: 'act', title: 'Amar kache theke hide (onno kew dekhbe)', onclick: () => hideMessage(m.id) }, '🙈') : null,
           mine && !m.deleted ? h('button', { class: 'del', onclick: () => deleteMessage(m.id) }, 'Delete') : null)));
   }
 
@@ -959,7 +1159,8 @@
   async function sendPayload(cid, { kind = 'text', body = '', media = null, mime = null, duration = null }) {
     const key = await chatKeyFor(cid);
     if (!key) throw new Error(LEGACY_CHAT);
-    const payload = { t: kind, b: body };
+    const reply = state.replyTo && state.replyTo.conversationId === cid ? state.replyTo.payload : null;
+    const payload = { t: kind, b: body, ...(reply ? { r: reply } : {}) };
     let path = null;
     let localUrl = null;
     if (media) {
@@ -986,8 +1187,9 @@
       .single();
     if (error) {
       if (path) sb.storage.from(BUCKET).remove([path]).catch(() => {});
-      throw fail(error);
+      throw /row-level/i.test(error.message || '') ? new Error('Ei chat e message pathano jacche na') : fail(error);
     }
+    if (reply) { state.replyTo = null; renderReplyBar(); }
     return decodeMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar }, key);
   }
 
@@ -1310,6 +1512,8 @@
         ({ new: r }) => { if (r.deleted) applyDeleted(Number(r.id), r.conversation_id); })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' },
         () => refreshConvos())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversation_members' },
+        ({ new: r }) => { if (r.conversation_id === state.activeId) loadReads(r.conversation_id); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' },
         ({ new: r }) => onProfileChanged(r))
       .on('broadcast', { event: 'typing' }, ({ payload }) => onTyping(payload))
@@ -1443,6 +1647,7 @@
       labelled('Display name', nameInput),
       labelled('Bio', bioInput),
       h('div', { class: 'muted' }, 'Username: @' + me.username + ' (ei ta change kora jay na)'),
+      h('button', { type: 'button', class: 'btn wide', onclick: () => openSecurityModal() }, 'Security: passphrase, recovery key, block'),
     ], [
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); logout(); } }, 'Logout'),
       h('button', { class: 'btn primary', onclick: save }, 'Save'),
@@ -1464,7 +1669,8 @@
           h('small', { class: 'muted' }, T('Joined: {d}', { d: new Date(user.createdAt).toLocaleDateString() })),
           h('div', { class: 'status' }, state.online.has(user.id) ? '● Online' : '○ Offline')),
       ], user.id !== state.me.id
-        ? [h('button', { class: 'btn primary', onclick: () => startDirect(user.id) }, 'Message')]
+        ? [h('button', { class: 'btn ghost', onclick: () => blockUser(user.id) }, 'Block'),
+           h('button', { class: 'btn primary', onclick: () => startDirect(user.id) }, 'Message')]
         : null);
     } catch (e) { toast(e.message); }
   }
