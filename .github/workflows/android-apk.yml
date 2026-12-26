@@ -7,7 +7,7 @@ on:
     paths: ['public/**', 'capacitor.config.json', 'android/**', '.github/workflows/android-apk.yml']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -41,3 +41,13 @@ jobs:
           name: er-moto-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to a GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk er-moto-${{ github.run_number }}.apk
+          gh release create "apk-${{ github.run_number }}" er-moto-${{ github.run_number }}.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "ER Moto APK build ${{ github.run_number }}" \
+            --notes "Debug APK built from commit $GITHUB_SHA. Install: phone settings e 'Unknown apps' allow kore file ta open koro."
