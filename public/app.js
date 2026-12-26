@@ -485,6 +485,8 @@
     await loadConvos();
     buildShell();
     connectRealtime();
+    startLastSeenHeartbeat();
+    checkForUpdate();
     window.ERCalls.init({
       sb,
       EC,
@@ -1140,7 +1142,11 @@
       const names = [...t.values()].map((x) => x.name);
       return names.join(', ') + T(' typing...');
     }
-    if (c.type === 'direct') return state.online.has(c.otherUserId) ? 'Online' : 'Offline';
+    if (c.type === 'direct') {
+      if (state.online.has(c.otherUserId)) return 'Online';
+      if (!lastSeenCache.has(c.otherUserId)) loadLastSeen(c.otherUserId);
+      return lastSeenText(lastSeenCache.get(c.otherUserId));
+    }
     const online = c.members.filter((m) => state.online.has(m.id)).length;
     return T('{n} jon member · {m} jon online', { n: c.members.length, m: online });
   }
@@ -1741,6 +1747,7 @@
         state.online = new Set(Object.keys(ch.presenceState()));
         refreshSide();
         renderSubtitle();
+        refreshActiveLastSeen();
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
@@ -2280,6 +2287,61 @@
   window.addEventListener('unhandledrejection', (e) => {
     if (e.reason && e.reason.message) toast(e.reason.message);
   });
+
+  /* ================= last seen ================= */
+  // Each signed-in device reports "I am here" every minute (only while the app is visible).
+  // The server stores it on the profile; other people see "Last seen ..." when the peer is offline.
+  const lastSeenCache = new Map();
+  let lastSeenTimer = null;
+  function startLastSeenHeartbeat() {
+    const beat = () => { if (document.visibilityState === 'visible') sb.rpc('touch_last_seen').catch(() => {}); };
+    beat();
+    if (!lastSeenTimer) lastSeenTimer = setInterval(beat, 60000);
+  }
+  async function loadLastSeen(uid) {
+    lastSeenCache.set(uid, null); // avoid repeated requests while loading
+    try {
+      const { data } = await sb.from('profiles').select('last_seen').eq('id', uid).maybeSingle();
+      lastSeenCache.set(uid, data && data.last_seen ? data.last_seen : null);
+      renderSubtitle();
+    } catch (e) { /* keep "Offline" */ }
+  }
+  function refreshActiveLastSeen() {
+    const c = activeConvo();
+    if (c && c.type === 'direct' && !state.online.has(c.otherUserId)) loadLastSeen(c.otherUserId);
+  }
+  function lastSeenText(iso) {
+    if (!iso) return T('Offline');
+    const secs = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (secs < 60) return T('Last seen just now');
+    if (secs < 3600) return T('Last seen {n} min ago', { n: Math.floor(secs / 60) });
+    if (secs < 86400) return T('Last seen {n} hour ago', { n: Math.floor(secs / 3600) });
+    return T('Last seen {d}', { d: new Date(iso).toLocaleDateString() });
+  }
+
+  /* ================= app update popup ================= */
+  // The APK checks version.json on the website. If a newer build exists, it shows a popup on every open
+  // until the user installs the new APK. (Android does not allow silent updates; the user taps Download.)
+  async function checkForUpdate() {
+    const build = Number(window.ER_BUILD || 0);
+    if (!build || !window.ER_UPDATE_URL) return; // web version updates itself; skip
+    try {
+      const r = await fetch(window.ER_UPDATE_URL + '?t=' + Date.now(), { cache: 'no-store' });
+      const info = await r.json();
+      const mine = window.ER_LITE ? info.lite : info.full;
+      if (!mine || !(Number(mine.build) > build)) return;
+      showUpdatePopup(mine);
+    } catch (e) { /* offline: try again next time */ }
+  }
+  function showUpdatePopup(v) {
+    openModal('Update ache', [
+      h('p', {}, T('Notun version ready: {v}. Download kore install koro.', { v: v.version || String(v.build) })),
+      h('p', { class: 'muted' }, T('Update na korle ei popup bar bar ashbe.')),
+    ], [
+      h('button', { class: 'btn ghost', onclick: closeModal }, T('Pore')),
+      h('a', { class: 'btn primary', href: v.url, target: '_blank', rel: 'noopener' }, T('Download')),
+    ]);
+  }
 
   $('#conn').textContent = T('Connection nai, abar connect hocche...');
   boot();

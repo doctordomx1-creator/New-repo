@@ -4,3 +4,4 @@ data/
 *.db-shm
 *.db-wal
 .env
+android/app/er-release.p12

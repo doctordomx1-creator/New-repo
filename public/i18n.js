@@ -340,6 +340,14 @@ window.ERi18n = (() => {
     'Notifications are on ✔': ['নোটিফিকেশন চালু আছে ✔', 'Notifications are on ✔'],
     'Notifications are not supported in this browser': ['এই ব্রাউজারে নোটিফিকেশন সাপোর্ট নেই', 'Notifications are not supported in this browser'],
     'Profile updated ✔': ['প্রোফাইল আপডেট হয়েছে ✔', 'Profile updated ✔'],
+    'Last seen just now': ['এইমাত্র অনলাইন ছিল', 'Last seen just now'],
+    'Last seen {n} min ago': ['{n} মিনিট আগে অনলাইন ছিল', 'Last seen {n} min ago'],
+    'Last seen {n} hour ago': ['{n} ঘণ্টা আগে অনলাইন ছিল', 'Last seen {n} hour ago'],
+    'Last seen {d}': ['অনলাইন ছিল: {d}', 'Last seen {d}'],
+    'Update ache': ['আপডেট আছে', 'Update available'],
+    'Notun version ready: {v}. Download kore install koro.': ['নতুন ভার্সন এসেছে: {v}। ডাউনলোড করে ইনস্টল করো।', 'New version ready: {v}. Download and install it.'],
+    'Update na korle ei popup bar bar ashbe.': ['আপডেট না করলে এই popup বারবার আসবে।', 'This popup will keep showing until you update.'],
+    'Pore': ['পরে', 'Later'],
   };
 
   function t(key, vars) {

@@ -9,14 +9,31 @@ android {
             v1SigningEnabled true
             v2SigningEnabled true
         }
+        // Stable key (from the ER_KEYSTORE_B64 secret) so each new APK installs as an update over the old one.
+        if (file('er-release.p12').exists()) {
+            er {
+                storeFile file('er-release.p12')
+                storeType 'pkcs12'
+                storePassword System.getenv("ER_KEY_PASS") ?: ''
+                keyAlias 'er'
+                keyPassword System.getenv("ER_KEY_PASS") ?: ''
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (file('er-release.p12').exists()) {
+                signingConfig signingConfigs.er
+            }
+        }
     }
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId System.getenv("ER_APP_ID") ?: "com.ermoto.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode (System.getenv("ER_VERSION_CODE") ?: "1").toInteger()
+        versionName (System.getenv("ER_VERSION_NAME") ?: "1.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

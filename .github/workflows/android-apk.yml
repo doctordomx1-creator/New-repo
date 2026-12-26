@@ -57,8 +57,28 @@ jobs:
             echo 'window.ER_LITE = true;' > public/lite-config.js
           fi
 
+      - name: Build info for the app (version check and update popup)
+        env:
+          BUILD: ${{ github.run_number }}
+        run: |
+          printf 'window.ER_BUILD = %s;\nwindow.ER_UPDATE_URL = %s;\n' "$BUILD" "'https://er-moto.vercel.app/version.json'" > public/build-config.js
+          cat public/build-config.js
+
+      - name: Restore stable signing key (if the secret is set)
+        env:
+          KEYSTORE_B64: ${{ secrets.ER_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/er-release.p12
+            echo "Stable signing key restored"
+          else
+            echo "No ER_KEYSTORE_B64 secret: debug key used"
+          fi
+
       - name: Set app id and name for the variant
         run: |
+          echo "ER_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "ER_VERSION_NAME=${{ github.run_number }}" >> "$GITHUB_ENV"
           if [ "$VARIANT" = "lite" ]; then
             echo "ER_APP_ID=com.ermoto.lite" >> "$GITHUB_ENV"
             sed -i 's#<string name="app_name">ER Moto</string>#<string name="app_name">ER Lite</string>#' android/app/src/main/res/values/strings.xml
@@ -73,6 +93,7 @@ jobs:
         working-directory: android
         env:
           ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
+          ER_KEY_PASS: ${{ secrets.ER_KEY_PASS }}
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
