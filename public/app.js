@@ -38,6 +38,7 @@
     rec: null,                // active voice recording
     notified: new Set(),
     profiles: new Map(),      // userId -> {displayName, avatar}
+    filter: 'all',            // chat list filter: all | unread | groups
   };
 
   const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -486,7 +487,7 @@
       h('aside', { id: 'sidebar' },
         h('div', { id: 'side-head' }),
         h('div', { class: 'search-wrap' },
-          h('input', { id: 'search', class: 'search', placeholder: 'Search user ba chat...', autocomplete: 'off', oninput: onSearchInput })),
+          h('input', { id: 'search', class: 'search', placeholder: T('Search chats'), autocomplete: 'off', oninput: onSearchInput })),
         h('div', { id: 'side-body', class: 'side-body' })),
       h('section', { id: 'chat' })));
 
@@ -516,22 +517,45 @@
     const head = $('#side-head');
     if (!head || !state.me) return;
     head.replaceChildren(h('div', { class: 'side-top' },
-      h('div', { class: 'brand-top' }, h('b', {}, 'ER Moto')),
+      h('div', { class: 'brand-top' }, h('b', {}, T('Messages'))),
       h('div', { class: 'side-actions' },
         notifButton(),
-        h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '👥'),
+        h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '＋'),
         h('button', { class: 'me-btn-round', title: 'Amar profile', onclick: openProfileModal },
-          avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 32)))));
+          avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 36)))));
     const side = $('#sidebar');
     if (side && !side.querySelector('.fab-new')) {
       side.append(h('button', { class: 'fab-new', title: 'Notun chat / group', onclick: openGroupModal }, '✎'));
+    }
+    if (side && !side.querySelector('.bottom-nav')) {
+      side.append(h('nav', { class: 'bottom-nav' },
+        h('button', { class: 'nav-item on' }, h('span', { class: 'nav-ic' }, '💬'), h('span', {}, T('Chats'))),
+        h('button', { class: 'nav-item', onclick: openGroupModal }, h('span', { class: 'nav-ic' }, '👥'), h('span', {}, T('Groups'))),
+        h('button', { class: 'nav-item', onclick: openProfileModal }, h('span', { class: 'nav-ic' }, '👤'), h('span', {}, T('Profile')))));
     }
 
     const body = $('#side-body');
     if (!body) return;
     const q = state.search.trim().toLowerCase();
-    const filtered = state.convos.filter((c) => !q || c.title.toLowerCase().includes(q));
+    const f = state.filter;
+    const filtered = state.convos.filter((c) =>
+      (f === 'all' || (f === 'unread' && c.unread > 0) || (f === 'groups' && c.type !== 'direct')) &&
+      (!q || c.title.toLowerCase().includes(q)));
     const nodes = [];
+    if (!q) {
+      // story strip: recent direct contacts, green ring when online
+      const recent = state.convos.filter((c) => c.type === 'direct').slice(0, 8);
+      if (recent.length) {
+        nodes.push(h('div', { class: 'stories' }, ...recent.map((c) => h('button', {
+          class: 'story', onclick: () => openConvo(c.id),
+        }, h('span', { class: 'story-ring' + (state.online.has(c.otherUserId) ? ' on' : '') },
+          avatarEl({ name: c.title, avatar: c.avatar, seed: c.otherUserId }, 54)),
+        h('small', {}, U(c.title))))));
+      }
+      nodes.push(h('div', { class: 'fchips' },
+        ...[['all', 'All'], ['unread', 'Unread'], ['groups', 'Groups']].map(([k, label]) =>
+          h('button', { class: 'fchip' + (f === k ? ' on' : ''), onclick: () => { state.filter = k; refreshSide(); } }, T(label)))));
+    }
     if (q) {
       nodes.push(h('div', { class: 'section' }, 'Users'));
       if (!state.userResults.length) nodes.push(h('div', { class: 'empty-small' }, 'Kono user paoa jay ni'));
