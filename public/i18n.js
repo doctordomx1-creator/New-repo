@@ -15,7 +15,7 @@ window.ERi18n = (() => {
     'a-z, 0-9, _ (jemon rahim_01)': ['a-z, 0-9, _ (যেমন rahim_01)', 'a-z, 0-9, _ (e.g. rahim_01)'],
     'Password': ['পাসওয়ার্ড', 'Password'],
     'kompokhe 6 character': ['কমপক্ষে ৬ অক্ষর', 'at least 6 characters'],
-    'Secret passphrase (10+ character)': ['সিক্রেট পাসফ্রেজ (১০+ অক্ষর)', 'Secret passphrase (10+ characters)'],
+    'Secret passphrase (5+ characters)': ['সিক্রেট পাসফ্রেজ (৫+ অক্ষর)', 'Secret passphrase (5+ characters)'],
     'jemon: moto-ride-2026': ['যেমন: moto-ride-2026', 'e.g. moto-ride-2026'],
     'Ei passphrase diye tomar message encrypted hoy. Bhule gele notun device e purono message kholbe na. Kauke dibe na, kothao likhe rakho.':
       ['এই পাসফ্রেজ দিয়ে তোমার মেসেজ এনক্রিপ্ট হয়। ভুলে গেলে নতুন ডিভাইসে পুরনো মেসেজ খুলবে না। কাউকে দেবে না, কোথাও লিখে রাখো।',
@@ -26,8 +26,8 @@ window.ERi18n = (() => {
     'Kichu ekta vul hoyeche': ['কিছু একটা ভুল হয়েছে', 'Something went wrong'],
     'Username 3-20 character, shudhu a-z, 0-9 ar _': ['ইউজারনেম ৩-২০ অক্ষর, শুধু a-z, 0-9 ও _', 'Username must be 3-20 characters: a-z, 0-9 and _ only'],
     'Naam 1-40 character hote hobe': ['নাম ১-৪০ অক্ষর হতে হবে', 'Name must be 1-40 characters'],
-    'Secret passphrase 10-64 character hote hobe (letter, number, symbol jeta khushi)':
-      ['সিক্রেট পাসফ্রেজ ১০-৬৪ অক্ষর হতে হবে', 'Secret passphrase must be 10-64 characters'],
+    'Secret passphrase 5-64 character hote hobe (letter, number, symbol jeta khushi)':
+      ['সিক্রেট পাসফ্রেজ ৫-৬৪ অক্ষর হতে হবে', 'Secret passphrase must be 5-64 characters'],
     'Password kompokhe 6 character hote hobe': ['পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে', 'Password must be at least 6 characters'],
     'Account toiri koro': ['অ্যাকাউন্ট তৈরি করুন', 'Create account'],
     'Opekkha koro...': ['অপেক্ষা করুন...', 'Please wait...'],
@@ -49,13 +49,13 @@ window.ERi18n = (() => {
     'Ei device e tomar chat key nai. Account er passphrase din.': ['এই ডিভাইসে তোমার চ্যাট কী নেই। অ্যাকাউন্টের পাসফ্রেজ দিন।', 'This device has no chat key yet. Enter your account passphrase.'],
     'Ei passphrase diye tomar message encrypted hobe. Bhule gele notun device e purono message kholbe na.':
       ['এই পাসফ্রেজ দিয়ে তোমার মেসেজ এনক্রিপ্ট হবে। ভুলে গেলে নতুন ডিভাইসে পুরনো মেসেজ খুলবে না।', 'Your messages will be encrypted with this passphrase. If you forget it, old messages cannot be opened on a new device.'],
-    'Notun passphrase (10+ character)': ['নতুন পাসফ্রেজ (১০+ অক্ষর)', 'New passphrase (10+ characters)'],
+    'Notun passphrase (5+ characters)': ['নতুন পাসফ্রেজ (৫+ অক্ষর)', 'New passphrase (5+ characters)'],
     'Passphrase': ['পাসফ্রেজ', 'Passphrase'],
     'Passphrase save koro': ['পাসফ্রেজ সেভ করুন', 'Save passphrase'],
     'Unlock': ['আনলক', 'Unlock'],
     'Passphrase bhul. Abar chesta koro.': ['পাসফ্রেজ ভুল। আবার চেষ্টা করুন।', 'Wrong passphrase. Try again.'],
-    'Secret passphrase 10-64 character hote hobe': ['সিক্রেট পাসফ্রেজ ১০-৬৪ অক্ষর হতে হবে', 'Secret passphrase must be 10-64 characters'],
-    '10+ character': ['১০+ অক্ষর', '10+ characters'],
+    'Secret passphrase 5-64 character hote hobe': ['সিক্রেট পাসফ্রেজ ৫-৬৪ অক্ষর হতে হবে', 'Secret passphrase must be 5-64 characters'],
+    '5+ character': ['৫+ অক্ষর', '5+ characters'],
 
     // profile
     'Amar Profile': ['আমার প্রোফাইল', 'My profile'],
@@ -199,7 +199,7 @@ window.ERi18n = (() => {
     'Tomar secure key nai. Logout kore abar login koro.': ['তোমার সিকিউর কী নেই। লগআউট করে আবার লগইন করো।', 'You have no secure key. Log out and log in again.'],
     '{names} ekhono secure hoy nai. Tar login kora dorkar.': ['{names} এখনো সিকিউর নয়। তাদের একবার লগইন করতে হবে।', '{names} not set up for secure chat yet. They need to log in once.'],
     // ---- added: Banglish/English UI strings translated to device language ----
-    'The secret passphrase must be 10-64 characters (letters, numbers and symbols are fine)': ['সিক্রেট পাসফ্রেজ ১০–৬৪ অক্ষর হতে হবে (অক্ষর, সংখ্যা ও চিহ্ন দেওয়া যাবে)', 'The secret passphrase must be 10-64 characters (letters, numbers and symbols are fine)'],
+    'The secret passphrase must be 5-64 characters (letters, numbers and symbols are fine)': ['সিক্রেট পাসফ্রেজ ৫–৬৪ অক্ষর হতে হবে (অক্ষর, সংখ্যা ও চিহ্ন দেওয়া যাবে)', 'The secret passphrase must be 5-64 characters (letters, numbers and symbols are fine)'],
     '🔒 This message cannot be opened on this device': ['🔒 এই ডিভাইসে এই মেসেজ খোলা যাচ্ছে না', '🔒 This message cannot be opened on this device'],
     'This chat is from before encryption and cannot be opened. Start a new chat.': ['এই চ্যাটটি এনক্রিপশনের আগের, তাই খোলা যাবে না। নতুন চ্যাট শুরু করো।', 'This chat is from before encryption and cannot be opened. Start a new chat.'],
     'File download hocche na': ['ফাইল ডাউনলোড হচ্ছে না', 'File download failed'],
@@ -209,7 +209,7 @@ window.ERi18n = (() => {
     'e.g. Rahim Ahmed': ['যেমন: Rahim Ahmed', 'e.g. Rahim Ahmed'],
     'a-z, 0-9, _ (e.g. rahim_01)': ['a-z, 0-9, _ (যেমন rahim_01)', 'a-z, 0-9, _ (e.g. rahim_01)'],
     'At least 6 characters': ['কমপক্ষে ৬ অক্ষর', 'At least 6 characters'],
-    'Secret passphrase (10+ characters)': ['সিক্রেট পাসফ্রেজ (১০+ অক্ষর)', 'Secret passphrase (10+ characters)'],
+    'Secret passphrase (5+ characters)': ['সিক্রেট পাসফ্রেজ (৫+ অক্ষর)', 'Secret passphrase (5+ characters)'],
     'e.g. moto-ride-2026': ['যেমন: moto-ride-2026', 'e.g. moto-ride-2026'],
     'Username must be 3-20 characters: a-z, 0-9 and _ only': ['ইউজারনেম ৩-২০ অক্ষর, শুধু a-z, 0-9 ও _', 'Username must be 3-20 characters: a-z, 0-9 and _ only'],
     'Display name must be 1-40 characters': ['নাম ১-৪০ অক্ষর হতে হবে', 'Display name must be 1-40 characters'],

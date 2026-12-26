@@ -9,9 +9,9 @@
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
   const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
-  // Secret passphrase: 10-64 characters. A 6-digit PIN can be brute-forced offline, so it is not accepted.
-  const PIN_RE = /^.{10,64}$/u;
-  const PIN_HELP = T('The secret passphrase must be 10-64 characters (letters, numbers and symbols are fine)');
+  // Secret passphrase: 5-64 characters.
+  const PIN_RE = /^.{5,64}$/u;
+  const PIN_HELP = T('The secret passphrase must be 5-64 characters (letters, numbers and symbols are fine)');
   const LOCKED_TEXT = T('🔒 This message cannot be opened on this device');
   const LEGACY_CHAT = T('This chat is from before encryption and cannot be opened. Start a new chat.');
   const chatKeys = new Map();            // conversationId -> AES chat key (memory only)
@@ -355,7 +355,7 @@
       !isLogin ? labelled('Display name', h('input', { name: 'displayName', placeholder: T('e.g. Rahim Ahmed'), maxlength: 40, required: true, autocomplete: 'name' })) : null,
       labelled('Username', h('input', { name: 'username', placeholder: T('a-z, 0-9, _ (e.g. rahim_01)'), maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
       labelled('Password', h('input', { name: 'password', type: 'password', placeholder: T('At least 6 characters'), maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
-      !isLogin ? labelled(T('Secret passphrase (10+ characters)'), h('input', { name: 'pin', type: 'password', placeholder: T('e.g. moto-ride-2026'), minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
+      !isLogin ? labelled(T('Secret passphrase (5+ characters)'), h('input', { name: 'pin', type: 'password', placeholder: T('e.g. moto-ride-2026'), minlength: 5, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
       !isLogin ? h('small', { class: 'muted' }, 'Your messages are encrypted with this passphrase. If you forget it, old messages cannot be opened on a new device. Do not share it; write it down somewhere safe.') : null,
       error ? h('div', { class: 'error' }, error) : null,
       h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : T('Create account')));
@@ -624,7 +624,7 @@
 
   function openSecurityModal() {
     const oldIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: T('Ekhon passphrase') });
-    const newIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: 'Notun passphrase (10+ character)' });
+    const newIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: 'Notun passphrase (5+ character)' });
     const newIn2 = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: T('Notun passphrase abar') });
     const recIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: 'Passphrase' });
 
@@ -700,13 +700,13 @@
   function askPin(mode, error = '') {
     return new Promise((resolve) => {
       const setup = mode === 'setup';
-      const input = h('input', { name: 'pin', type: 'password', maxlength: 64, autocomplete: 'off', placeholder: '10+ character', required: true });
+      const input = h('input', { name: 'pin', type: 'password', maxlength: 64, autocomplete: 'off', placeholder: '5+ character', required: true });
       const form = h('form', { class: 'auth-form' },
         h('h2', {}, setup ? 'Secret passphrase set koro' : 'Passphrase diye message unlock koro'),
         h('p', { class: 'muted' }, setup
           ? 'Ei passphrase diye tomar message encrypted hobe. Bhule gele notun device e purono message kholbe na.'
           : 'Ei device e tomar chat key nai. Account er passphrase din.'),
-        labelled(setup ? 'Notun passphrase (10+ character)' : 'Passphrase', input),
+        labelled(setup ? 'Notun passphrase (5+ character)' : 'Passphrase', input),
         error ? h('div', { class: 'error' }, error) : null,
         h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
         !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, T('Recovery key diye kholo')) : null,
@@ -2294,7 +2294,7 @@
   const lastSeenCache = new Map();
   let lastSeenTimer = null;
   function startLastSeenHeartbeat() {
-    const beat = () => { if (document.visibilityState === 'visible') sb.rpc('touch_last_seen').catch(() => {}); };
+    const beat = () => { if (document.visibilityState === 'visible') Promise.resolve(sb.rpc('touch_last_seen')).catch(() => {}); };
     beat();
     if (!lastSeenTimer) lastSeenTimer = setInterval(beat, 60000);
   }
