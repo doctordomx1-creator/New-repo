@@ -516,13 +516,16 @@
     const head = $('#side-head');
     if (!head || !state.me) return;
     head.replaceChildren(h('div', { class: 'side-top' },
-      h('button', { class: 'me-btn', title: 'Amar profile', onclick: openProfileModal },
-        avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 42),
-        h('div', { class: 'me-text' }, h('b', {}, U(state.me.displayName)), h('small', {}, '@' + state.me.username))),
+      h('div', { class: 'brand-top' }, h('b', {}, 'ER Moto')),
       h('div', { class: 'side-actions' },
         notifButton(),
         h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '👥'),
-        h('button', { class: 'icon-btn', title: 'Profile edit', onclick: openProfileModal }, '⚙'))));
+        h('button', { class: 'me-btn-round', title: 'Amar profile', onclick: openProfileModal },
+          avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 32)))));
+    const side = $('#sidebar');
+    if (side && !side.querySelector('.fab-new')) {
+      side.append(h('button', { class: 'fab-new', title: 'Notun chat / group', onclick: openGroupModal }, '✎'));
+    }
 
     const body = $('#side-body');
     if (!body) return;
