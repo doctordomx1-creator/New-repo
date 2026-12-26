@@ -434,10 +434,12 @@
     await sb.from('device_tokens').delete().eq('token', t).then(() => {}, () => {});
   }
 
+  let nativeListenersAdded = false;
   async function initNativePush() {
     if (!window.ER_NATIVE_PUSH) return; // Firebase not configured in this build
     const Cap = window.Capacitor;
     if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
+
     const P = Cap.Plugins && Cap.Plugins.PushNotifications;
     if (!P) return;
     // Android notification channels: heads-up with sound for messages, max priority for calls
@@ -445,7 +447,13 @@
     await P.createChannel({ id: 'calls', name: 'Calls', description: 'Incoming calls', importance: 5, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
     let perm = await P.checkPermissions();
     if (perm.receive === 'prompt') perm = await P.requestPermissions();
-    if (perm.receive !== 'granted') return;
+    if (perm.receive !== 'granted') { localStorage.setItem('ermoto_push_on', '0'); return; }
+    localStorage.setItem('ermoto_push_on', '1');
+    if (!nativeListenersAdded) { nativeListenersAdded = true; addNativePushListeners(P); }
+    await P.register();
+  }
+
+  function addNativePushListeners(P) {
     P.addListener('registration', async (tok) => {
       if (!state.me) return;
       const prev = localStorage.getItem(FCM_TOKEN_KEY);
@@ -458,7 +466,6 @@
       const cid = a && a.notification && a.notification.data && a.notification.data.cid;
       if (cid) { pendingOpen = cid; openPendingChat(); }
     });
-    await P.register();
   }
 
   async function startApp(uid) {
@@ -802,14 +809,36 @@
 
   function notifSupported() { return 'Notification' in window; }
 
+  // In the APK the browser Notification API does not exist: use the native push state instead.
+  function isNativeApp() {
+    const Cap = window.Capacitor;
+    return !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+  }
+  function notificationsOn() {
+    if (isNativeApp()) return localStorage.getItem('ermoto_push_on') === '1';
+    return notifSupported() && Notification.permission === 'granted';
+  }
+  // Asks for permission and registers for push. Called from the bell button and Settings.
+  async function enableNotifications() {
+    if (isNativeApp()) {
+      if (!window.ER_NATIVE_PUSH) {
+        return toast(T('Notification setup is not ready in this app version yet'));
+      }
+      await initNativePush();
+      const on = localStorage.getItem('ermoto_push_on') === '1';
+      return toast(on ? T('Notifications are on ✔') : T('Notification allow koro phone Settings theke'));
+    }
+    if (!notifSupported()) return toast(T('Ei browser e notification support nai'));
+    if (Notification.permission === 'default') await Notification.requestPermission();
+    toast(Notification.permission === 'granted' ? T('Notifications are on ✔') : T('Browser settings theke notification allow koro'));
+  }
+
   function notifButton() {
-    const granted = notifSupported() && Notification.permission === 'granted';
+    const granted = notificationsOn();
     return h('button', {
       class: 'icon-btn', title: granted ? T('Notification on ache') : T('Notification chalu koro'),
       onclick: async () => {
-        if (!notifSupported()) return toast(T('Ei browser e notification support nai'));
-        if (Notification.permission === 'default') await Notification.requestPermission();
-        toast(Notification.permission === 'granted' ? T('Notification on ache ✔') : T('Browser settings theke notification allow koro'));
+        await enableNotifications();
         refreshSide();
       },
     }, granted ? '🔔' : '🔕');
@@ -1863,7 +1892,7 @@
   }
 
   function openSettingsModal() {
-    const granted = notifSupported() && Notification.permission === 'granted';
+    const granted = notificationsOn();
     const cfg = getLockCfg();
     const lockRow = cfg
       ? settingRow('lock', 'ER Lock', cfg.mode === 'pin' ? 'PIN lock is on' : 'Password lock is on', () => lockNow())
@@ -1872,9 +1901,7 @@
       h('div', { class: 'set-title' }, T('General')),
       h('div', { class: 'set-card' },
         settingRow('bell', 'Notifications', granted ? 'On' : 'Off', async () => {
-          if (!notifSupported()) return toast('Notifications are not supported in this browser');
-          if (Notification.permission === 'default') await Notification.requestPermission();
-          toast(Notification.permission === 'granted' ? 'Notifications are on ✔' : 'Notifications are blocked. Allow them in browser settings.');
+          await enableNotifications();
           refreshSide();
           openSettingsModal();
         }),
