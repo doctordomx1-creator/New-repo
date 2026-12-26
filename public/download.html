@@ -59,7 +59,7 @@
         btn.href = info.url;
         btn.setAttribute('aria-disabled', 'false');
       }
-      fetch('/version.json?t=' + Date.now(), { cache: 'no-store' })
+      fetch('https://chfoborxndbpikqjykpf.supabase.co/storage/v1/object/public/downloads/version.json?t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { return r.json(); })
         .then(function (v) { fill('full-btn', 'full-meta', v.full); fill('lite-btn', 'lite-meta', v.lite); })
         .catch(function () {

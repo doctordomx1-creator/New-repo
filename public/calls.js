@@ -37,18 +37,28 @@ window.ERCalls = (() => {
     const key = await deps.chatKeyFor(cid);
     if (!key) throw new Error(T('Ei chat er secure key nai'));
     const data = await deps.EC.sealJSON(key, obj, cid);
-    let ch = outgoing.get(peerId);
-    if (!ch) {
-      ch = deps.sb.channel('calls:' + peerId);
-      outgoing.set(peerId, ch);
-      await new Promise((resolve, reject) => {
+    // Reuse one channel per peer, but wait for the SAME subscribe promise before sending
+    // (sending on a channel that is still joining throws "broadcast before joining").
+    let entry = outgoing.get(peerId);
+    if (!entry) {
+      const ch = deps.sb.channel('calls:' + peerId);
+      entry = { ch, ready: null };
+      outgoing.set(peerId, entry);
+      entry.ready = new Promise((resolve, reject) => {
         const t = setTimeout(() => reject(new Error(T('Call server e connect hocche na'))), 8000);
         ch.subscribe((status) => {
           if (status === 'SUBSCRIBED') { clearTimeout(t); resolve(); }
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(t); reject(new Error(T('Call server e connect hocche na'))); }
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            clearTimeout(t);
+            if (outgoing.get(peerId) === entry) outgoing.delete(peerId);
+            reject(new Error(T('Call server e connect hocche na')));
+          }
         });
       });
+      entry.ready.catch(() => {});
     }
+    await entry.ready;
+    const ch = entry.ch;
     await ch.send({
       type: 'broadcast', event: 'signal',
       payload: { from: deps.me().id, cid, call: callId, data },
@@ -58,8 +68,8 @@ window.ERCalls = (() => {
   const signal = (call, obj) => sendTo(call.peer.id, call.cid, call.id, obj);
 
   function dropChannel(peerId) {
-    const ch = outgoing.get(peerId);
-    if (ch) { deps.sb.removeChannel(ch); outgoing.delete(peerId); }
+    const entry = outgoing.get(peerId);
+    if (entry) { deps.sb.removeChannel(entry.ch); outgoing.delete(peerId); }
   }
 
   async function onSignal(p) {
@@ -333,7 +343,7 @@ window.ERCalls = (() => {
     if (cur) endCall('cancelled', false);
     if (inbox && deps) deps.sb.removeChannel(inbox);
     inbox = null;
-    outgoing.forEach((ch) => deps && deps.sb.removeChannel(ch));
+    outgoing.forEach((entry) => deps && deps.sb.removeChannel(entry.ch));
     outgoing.clear();
   }
 
