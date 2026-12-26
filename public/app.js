@@ -129,6 +129,24 @@
     clearTimeout(t._timer);
     t._timer = setTimeout(() => t.classList.remove('show'), 2800);
   }
+  // Show the real error text instead of failing silently (helps find device-only problems)
+  let lastErrShown = 0;
+  function showErr(e) {
+    const m = (e && (e.message || e.error_description || e.msg)) || String(e);
+    if (Date.now() - lastErrShown < 1500) return;
+    lastErrShown = Date.now();
+    try { toast(T('Problem: ') + String(m).slice(0, 160)); } catch (x) { /* ignore */ }
+  }
+  function safeRun(fn) {
+    return function () {
+      try {
+        const r = fn.apply(this, arguments);
+        if (r && typeof r.catch === 'function') r.catch(showErr);
+      } catch (e) { showErr(e); }
+    };
+  }
+  window.addEventListener('error', (e) => showErr(e.error || e.message));
+  window.addEventListener('unhandledrejection', (e) => showErr(e.reason));
 
   function colorFor(seed) {
     const hues = [262, 292, 322, 340, 200, 230];
@@ -860,9 +878,9 @@
       h('div', { class: 'brand-top' }, h('b', {}, T('Messages'))),
       h('div', { class: 'side-actions' },
         notifButton(),
-        h('button', { class: 'icon-btn', title: 'App settings', 'aria-label': 'App settings', onclick: openSettingsModal }, icon('settings', 20)),
+        h('button', { class: 'icon-btn', title: 'App settings', 'aria-label': 'App settings', onclick: safeRun(openSettingsModal) }, icon('settings', 20)),
         h('button', { class: 'icon-btn', title: T('Group toiri koro'), onclick: openGroupModal }, '＋'),
-        h('button', { class: 'me-btn-round', title: T('Amar profile'), onclick: openProfileModal },
+        h('button', { class: 'me-btn-round', title: T('Amar profile'), onclick: safeRun(openProfileModal) },
           avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 36)))));
     const side = $('#sidebar');
     if (side && !side.querySelector('.fab-new')) {
@@ -872,7 +890,7 @@
       side.append(h('nav', { class: 'bottom-nav' },
         h('button', { class: 'nav-item on' }, h('span', { class: 'nav-ic' }, '💬'), h('span', {}, T('Chats'))),
         h('button', { class: 'nav-item', onclick: openGroupModal }, h('span', { class: 'nav-ic' }, '👥'), h('span', {}, T('Groups'))),
-        h('button', { class: 'nav-item', onclick: openProfileModal }, h('span', { class: 'nav-ic' }, '👤'), h('span', {}, T('Profile')))));
+        h('button', { class: 'nav-item', onclick: safeRun(openProfileModal) }, h('span', { class: 'nav-ic' }, '👤'), h('span', {}, T('Profile')))));
     }
 
     const body = $('#side-body');

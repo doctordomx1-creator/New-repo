@@ -6,6 +6,7 @@ window.ERi18n = (() => {
   const lang = device.startsWith('bn') ? 'bn' : 'en';
 
   const D = {
+    'Problem: ': ['সমস্যা: ', 'Problem: '],
     'Group options': ['গ্রুপ অপশন', 'Group options'],
     'Chat options': ['চ্যাট অপশন', 'Chat options'],
     'Group delete': ['গ্রুপ ডিলিট', 'Group delete'],
