@@ -27,6 +27,15 @@ jobs:
 
       - run: npm ci
 
+      - name: Enable native push only when Firebase is configured
+        run: |
+          if [ -s android/app/google-services.json ]; then
+            echo 'window.ER_NATIVE_PUSH = true;' > public/native-config.js
+            echo "Firebase found: native push enabled"
+          else
+            echo "No google-services.json: native push disabled"
+          fi
+
       - name: Sync web assets into Android project
         run: npx cap sync android
 

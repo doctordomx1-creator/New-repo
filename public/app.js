@@ -435,6 +435,7 @@
   }
 
   async function initNativePush() {
+    if (!window.ER_NATIVE_PUSH) return; // Firebase not configured in this build
     const Cap = window.Capacitor;
     if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
     const P = Cap.Plugins && Cap.Plugins.PushNotifications;
