@@ -847,12 +847,27 @@
     } catch { /* ignore */ }
   }
 
+  // Adds one new message to the end of the list without re-rendering the whole chat (smoother, keeps scroll).
+  function appendMessage(m) {
+    const list = $('#messages');
+    const c = activeConvo();
+    if (!list || !c) return renderMessageList();
+    const prev = state.messages[state.messages.length - 2] || null;
+    list.querySelector('.empty-small')?.remove();
+    if (!prev || dayKey(prev.createdAt) !== dayKey(m.createdAt)) {
+      list.append(h('div', { class: 'day' }, dayLabel(m.createdAt)));
+    }
+    const node = msgNode(m, prev, c.type === 'group');
+    node.classList.add('enter');
+    list.append(node);
+  }
+
   function onNewMessage(m) {
     if (m.conversationId === state.activeId && !state.messages.some((x) => x.id === m.id)) {
       const list = $('#messages');
       const nearBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 160 : true;
       state.messages.push(m);
-      renderMessageList();
+      appendMessage(m);
       if (list && (nearBottom || m.senderId === state.me.id)) list.scrollTop = list.scrollHeight;
       if (m.senderId !== state.me.id) markRead();
     }
