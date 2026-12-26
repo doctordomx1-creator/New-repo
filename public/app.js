@@ -11,9 +11,9 @@
   const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
   // Secret passphrase: 10-64 characters. A 6-digit PIN can be brute-forced offline, so it is not accepted.
   const PIN_RE = /^.{10,64}$/u;
-  const PIN_HELP = 'Secret passphrase 10-64 character hote hobe (letter, number, symbol jeta khushi)';
-  const LOCKED_TEXT = '🔒 Ei message ta ei device e kholte parchi na';
-  const LEGACY_CHAT = 'Ei chat ta purono (encrypted na). Notun chat shuru koro.';
+  const PIN_HELP = 'The secret passphrase must be 10-64 characters (letters, numbers and symbols are fine)';
+  const LOCKED_TEXT = '🔒 This message cannot be opened on this device';
+  const LEGACY_CHAT = 'This chat is from before encryption and cannot be opened. Start a new chat.';
   const chatKeys = new Map();            // conversationId -> AES chat key (memory only)
   const mediaUrls = new Map();           // storage path -> decrypted blob URL (memory only)
   let myPriv = null;                     // my identity private key (non-extractable)
@@ -306,14 +306,14 @@
     const form = h('form', { class: 'auth-form', autocomplete: 'on' },
       h('div', { class: 'tabs' },
         h('button', { type: 'button', class: 'tab' + (isLogin ? ' active' : ''), onclick: () => renderAuth('login') }, 'Login'),
-        h('button', { type: 'button', class: 'tab' + (!isLogin ? ' active' : ''), onclick: () => renderAuth('register') }, 'Notun Account')),
-      !isLogin ? labelled('Tomar naam (display name)', h('input', { name: 'displayName', placeholder: 'jemon: Rahim Ahmed', maxlength: 40, required: true, autocomplete: 'name' })) : null,
-      labelled('Username', h('input', { name: 'username', placeholder: 'a-z, 0-9, _ (jemon rahim_01)', maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
-      labelled('Password', h('input', { name: 'password', type: 'password', placeholder: 'kompokhe 6 character', maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
-      !isLogin ? labelled('Secret passphrase (10+ character)', h('input', { name: 'pin', type: 'password', placeholder: 'jemon: moto-ride-2026', minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
-      !isLogin ? h('small', { class: 'muted' }, 'Ei passphrase diye tomar message encrypted hoy. Bhule gele notun device e purono message kholbe na. Kauke dibe na, kothao likhe rakho.') : null,
+        h('button', { type: 'button', class: 'tab' + (!isLogin ? ' active' : ''), onclick: () => renderAuth('register') }, 'Create account')),
+      !isLogin ? labelled('Display name', h('input', { name: 'displayName', placeholder: 'e.g. Rahim Ahmed', maxlength: 40, required: true, autocomplete: 'name' })) : null,
+      labelled('Username', h('input', { name: 'username', placeholder: 'a-z, 0-9, _ (e.g. rahim_01)', maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
+      labelled('Password', h('input', { name: 'password', type: 'password', placeholder: 'At least 6 characters', maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
+      !isLogin ? labelled('Secret passphrase (10+ characters)', h('input', { name: 'pin', type: 'password', placeholder: 'e.g. moto-ride-2026', minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
+      !isLogin ? h('small', { class: 'muted' }, 'Your messages are encrypted with this passphrase. If you forget it, old messages cannot be opened on a new device. Do not share it; write it down somewhere safe.') : null,
       error ? h('div', { class: 'error' }, error) : null,
-      h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : 'Account toiri koro'));
+      h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : 'Create account'));
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -323,13 +323,13 @@
       const displayName = String(data.displayName || '').trim();
       const btn = form.querySelector('button[type=submit]');
       try {
-        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username 3-20 character, shudhu a-z, 0-9 ar _');
-        if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Naam 1-40 character hote hobe');
-        if (password.length < 6) throw new Error('Password kompokhe 6 character hote hobe');
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username must be 3-20 characters: a-z, 0-9 and _ only');
+        if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Display name must be 1-40 characters');
+        if (password.length < 6) throw new Error('Password must be at least 6 characters');
         const pin = String(data.pin || '');
         if (!isLogin && !PIN_RE.test(pin)) throw new Error(PIN_HELP);
         btn.disabled = true;
-        btn.textContent = 'Opekkha koro...';
+        btn.textContent = 'Please wait...';
         if (isLogin) {
           const { error: err } = await sb.auth.signInWithPassword({ email: emailOf(username), password });
           if (err) throw fail(err);
@@ -340,7 +340,7 @@
             options: { data: { username, display_name: displayName } },
           });
           if (err) throw fail(err);
-          if (!out.session) throw new Error('Account toiri hoyeche kintu login hocche na. Supabase Auth settings check koro.');
+          if (!out.session) throw new Error('Account was created but sign-in failed. Please try logging in.');
           await setupKeys(out.session.user.id, pin);
         }
         const { data: { session } } = await sb.auth.getSession();
@@ -354,7 +354,7 @@
       h('div', { class: 'brand-big' },
         logoImg('big'),
         h('h1', {}, 'ER Moto'),
-        h('p', {}, 'Bondhu ar pariwarer shathe real-time chat koro')),
+        h('p', {}, 'Real-time chat with friends and family')),
       form));
   }
 
@@ -1648,11 +1648,35 @@
       labelled('Bio', bioInput),
       h('div', { class: 'muted' }, 'Username: @' + me.username + ' (ei ta change kora jay na)'),
       h('button', { type: 'button', class: 'btn wide', onclick: () => openSecurityModal() }, 'Security: passphrase, recovery key, block'),
+      h('button', { type: 'button', class: 'btn wide danger', onclick: () => deleteOwnAccount() }, 'Delete my account'),
     ], [
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); logout(); } }, 'Logout'),
       h('button', { class: 'btn primary', onclick: save }, 'Save'),
     ]);
     drawPreview();
+  }
+
+  // Lets the signed-in user delete their own account. The username must be typed to confirm.
+  async function deleteOwnAccount() {
+    const u = state.me.username;
+    const typed = prompt(`Delete your account (@${u})?\n\nYour profile, chats, messages, reactions and uploaded files will be permanently deleted. This cannot be undone.\n\nType your username "${u}" to confirm:`);
+    if (typed === null) return;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) throw new Error('Please sign in again.');
+      const res = await fetch(cfg.SUPABASE_URL + '/functions/v1/delete-account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: cfg.SUPABASE_KEY, authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ confirm: typed.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not delete the account. Please try again.');
+      chatKeys.clear();
+      await sb.auth.signOut().catch(() => {});
+      closeModal();
+      toast('Your account has been deleted.');
+      renderAuth('login');
+    } catch (e) { toast(e.message); }
   }
 
   async function openUserProfile(id) {
