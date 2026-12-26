@@ -6,6 +6,13 @@ window.ERi18n = (() => {
   const lang = device.startsWith('bn') ? 'bn' : 'en';
 
   const D = {
+    'Group options': ['গ্রুপ অপশন', 'Group options'],
+    'Chat options': ['চ্যাট অপশন', 'Chat options'],
+    'Group delete': ['গ্রুপ ডিলিট', 'Group delete'],
+    'Chat delete': ['চ্যাট ডিলিট', 'Chat delete'],
+    'Group theke bairo hoye jabe. Ei device er chat data o mucha hobe.': ['গ্রুপ থেকে বের হয়ে যাবে। এই ডিভাইসের চ্যাট ডেটাও মুছে যাবে।', 'You will leave the group. Chat data on this device will also be deleted.'],
+    'Ei chat ei device theke mucha hobe. Notun message ashle abar dekhabe.': ['এই চ্যাট এই ডিভাইস থেকে মুছে যাবে। নতুন মেসেজ এলে আবার দেখাবে।', 'This chat will be removed from this device. It will reappear when a new message arrives.'],
+    'Chat mucha hoyeche': ['চ্যাট মুছে ফেলা হয়েছে', 'Chat removed'],
     // auth
     'Login': ['লগইন', 'Log in'],
     'Notun Account': ['নতুন অ্যাকাউন্ট', 'New account'],

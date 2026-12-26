@@ -22,6 +22,7 @@
   const state = {
     me: null,                 // my profile: {id, username, displayName, bio, avatar, createdAt}
     convos: [],
+    hiddenChats: {},          // convo id -> time it was hidden on this device
     activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
@@ -479,6 +480,7 @@
     cacheProfile(state.me);
     await ensureIdentity(uid);
     state.hidden = new Set(JSON.parse(localStorage.getItem('ermoto_hidden:' + uid) || '[]'));
+    state.hiddenChats = JSON.parse(localStorage.getItem('ermoto_hidden_chats:' + uid) || '{}');
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
     initNativePush().catch(() => {});
@@ -487,6 +489,7 @@
     connectRealtime();
     startLastSeenHeartbeat();
     checkForUpdate();
+    startUpdateWatch();
     window.ERCalls.init({
       sb,
       EC,
@@ -877,12 +880,13 @@
     const q = state.search.trim().toLowerCase();
     const f = state.filter;
     const filtered = state.convos.filter((c) =>
+      !isChatHidden(c) &&
       (f === 'all' || (f === 'unread' && c.unread > 0) || (f === 'groups' && c.type !== 'direct')) &&
       (!q || c.title.toLowerCase().includes(q)));
     const nodes = [];
     if (!q) {
       // story strip: recent direct contacts, green ring when online
-      const recent = state.convos.filter((c) => c.type === 'direct').slice(0, 8);
+      const recent = state.convos.filter((c) => c.type === 'direct' && !isChatHidden(c)).slice(0, 8);
       if (recent.length) {
         nodes.push(h('div', { class: 'stories' }, ...recent.map((c) => h('button', {
           class: 'story', onclick: () => openConvo(c.id),
@@ -927,7 +931,18 @@
     const last = c.lastMessage;
     const isOnline = c.type === 'direct' && state.online.has(c.otherUserId);
     const unread = c.id !== state.activeId ? c.unread : 0;
-    return h('button', { class: 'convo' + (c.id === state.activeId ? ' active' : ''), onclick: () => openConvo(c.id) },
+    // Long press (touch or mouse) opens the chat actions. Works on old WebViews (touch + mouse events).
+    let timer = null;
+    let fired = false;
+    const press = () => { fired = false; clearTimeout(timer); timer = setTimeout(() => { fired = true; openChatActions(c); }, 550); };
+    const release = () => clearTimeout(timer);
+    return h('button', {
+      class: 'convo' + (c.id === state.activeId ? ' active' : ''),
+      onclick: (e) => { if (fired) { fired = false; if (e) e.preventDefault(); return; } openConvo(c.id); },
+      ontouchstart: press, ontouchend: release, ontouchmove: release, ontouchcancel: release,
+      onmousedown: press, onmouseup: release, onmouseleave: release,
+      oncontextmenu: (e) => { e.preventDefault(); release(); openChatActions(c); },
+    },
       h('div', { class: 'av-wrap' },
         avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 48),
         isOnline ? h('span', { class: 'dot' }) : null),
@@ -1369,6 +1384,38 @@
     if (reply) { state.replyTo = null; renderReplyBar(); }
     if (kind !== 'call') pushNotify(cid, 'message');
     return decodeMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar }, key);
+  }
+
+  function openChatActions(c) {
+    const isGroup = c.type !== 'direct';
+    const body = [
+      h('p', { class: 'muted' }, U(c.title)),
+      h('p', { class: 'muted' }, isGroup
+        ? T('Group theke bairo hoye jabe. Ei device er chat data o mucha hobe.')
+        : T('Ei chat ei device theke mucha hobe. Notun message ashle abar dekhabe.')),
+    ];
+    const foot = [
+      h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
+      isGroup
+        ? h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteChat(c.id); } }, T('Group delete'))
+        : h('button', { class: 'btn danger', onclick: () => { closeModal(); hideChat(c.id); } }, T('Chat delete')),
+    ];
+    openModal(isGroup ? 'Group options' : 'Chat options', body, foot);
+  }
+
+  // Direct chats: hide from this device until a newer message arrives.
+  function hideChat(cid) {
+    state.hiddenChats[cid] = Date.now();
+    localStorage.setItem('ermoto_hidden_chats:' + state.me.id, JSON.stringify(state.hiddenChats));
+    if (state.activeId === cid) closeChat();
+    refreshSide();
+    toast(T('Chat mucha hoyeche'));
+  }
+  function isChatHidden(c) {
+    const ts = state.hiddenChats[c.id];
+    if (!ts) return false;
+    const last = c.lastMessage && Date.parse(c.lastMessage.createdAt);
+    return !(last && last > ts);
   }
 
   function deleteChat(cid) {
@@ -2322,16 +2369,37 @@
   /* ================= app update popup ================= */
   // The APK checks version.json on the website. If a newer build exists, it shows a popup on every open
   // until the user installs the new APK. (Android does not allow silent updates; the user taps Download.)
+  let lastUpdateCheck = 0;
   async function checkForUpdate() {
     const build = Number(window.ER_BUILD || 0);
     if (!build || !window.ER_UPDATE_URL) return; // web version updates itself; skip
+    lastUpdateCheck = Date.now();
     try {
       const r = await fetch(window.ER_UPDATE_URL + '?t=' + Date.now(), { cache: 'no-store' });
       const info = await r.json();
       const mine = window.ER_LITE ? info.lite : info.full;
       if (!mine || !(Number(mine.build) > build)) return;
-      showUpdatePopup(mine);
+      notifyUpdate(mine);
+      if (!$('#modal-root').hasChildNodes()) showUpdatePopup(mine);
     } catch (e) { /* offline: try again next time */ }
+  }
+  // System notification (only where the browser Notification API exists), once per new build
+  function notifyUpdate(v) {
+    try {
+      const key = 'ermoto_update_notified';
+      if (localStorage.getItem(key) === String(v.build)) return;
+      if (!notifSupported() || Notification.permission !== 'granted') return;
+      localStorage.setItem(key, String(v.build));
+      new Notification('ER Moto update', { body: T('Notun version ready: {v}. Download kore install koro.', { v: v.version || String(v.build) }) });
+    } catch (e) { /* ignore */ }
+  }
+  function startUpdateWatch() {
+    if (window.__erUpdateWatch) return;
+    window.__erUpdateWatch = true;
+    setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 15 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheck > 5 * 60 * 1000) checkForUpdate();
+    });
   }
   function showUpdatePopup(v) {
     openModal('Update ache', [
