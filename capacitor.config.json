@@ -1,0 +1,9 @@
+{
+  "appId": "com.ermoto.app",
+  "appName": "ER Moto",
+  "webDir": "public",
+  "backgroundColor": "#0d0a1f",
+  "android": {
+    "allowMixedContent": false
+  }
+}
