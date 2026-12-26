@@ -14,6 +14,7 @@ window.ERCalls = (() => {
 
   /* ---------- helpers ---------- */
   const $ = (id) => document.getElementById(id);
+  const T = (key, vars) => (deps && deps.t ? deps.t(key, vars) : (window.ERi18n ? window.ERi18n.t(key, vars) : key));
   const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
   const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
@@ -26,25 +27,25 @@ window.ERCalls = (() => {
 
   function friendly(err) {
     const n = err && err.name;
-    if (n === 'NotAllowedError' || n === 'SecurityError') return 'Mic/camera permission din (phone Settings e ER Moto er permission on koro)';
-    if (n === 'NotFoundError') return 'Mic/camera paoa jay ni';
-    return (err && err.message) || 'Call ta shuru hocche na';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return T('Mic/camera permission din (phone Settings e ER Moto er permission on koro)');
+    if (n === 'NotFoundError') return T('Mic/camera paoa jay ni');
+    return (err && err.message) || T('Call ta shuru hocche na');
   }
 
   /* ---------- realtime signalling ---------- */
   async function sendTo(peerId, cid, callId, obj) {
     const key = await deps.chatKeyFor(cid);
-    if (!key) throw new Error('Ei chat er secure key nai');
+    if (!key) throw new Error(T('Ei chat er secure key nai'));
     const data = await deps.EC.sealJSON(key, obj, cid);
     let ch = outgoing.get(peerId);
     if (!ch) {
       ch = deps.sb.channel('calls:' + peerId);
       outgoing.set(peerId, ch);
       await new Promise((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error('Call server e connect hocche na')), 8000);
+        const t = setTimeout(() => reject(new Error(T('Call server e connect hocche na'))), 8000);
         ch.subscribe((status) => {
           if (status === 'SUBSCRIBED') { clearTimeout(t); resolve(); }
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(t); reject(new Error('Call server e connect hocche na')); }
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(t); reject(new Error(T('Call server e connect hocche na'))); }
         });
       });
     }
@@ -124,7 +125,7 @@ window.ERCalls = (() => {
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       if (s === 'connected') onConnected(call);
-      else if (s === 'disconnected') setStatus('Network slow... abar connect hocche');
+      else if (s === 'disconnected') setStatus(T('Network slow... abar connect hocche'));
       else if (s === 'failed') endCall('failed', true);
     };
     return pc;
@@ -146,7 +147,7 @@ window.ERCalls = (() => {
     call.connected = true;
     call.connectedAt = Date.now();
     clearTimeout(call.ringTimer);
-    setStatus('Connected');
+    setStatus(T('Connected'));
     call.timerId = setInterval(() => {
       if (cur === call && call.connectedAt) setStatus(fmt((Date.now() - call.connectedAt) / 1000));
     }, 1000);
@@ -154,12 +155,12 @@ window.ERCalls = (() => {
 
   /* ---------- public actions ---------- */
   async function start(convo, video) {
-    if (cur) return deps.toast('Ekta call already cholche');
-    if (!convo || !convo.otherUserId) return deps.toast('Shudhu 1-to-1 chat e call kora jay');
-    if (!(await deps.chatKeyFor(convo.id))) return deps.toast('Ei chat ta purono (encrypted na). Notun chat shuru koro.');
+    if (cur) return deps.toast(T('Ekta call already cholche'));
+    if (!convo || !convo.otherUserId) return deps.toast(T('Shudhu 1-to-1 chat e call kora jay'));
+    if (!(await deps.chatKeyFor(convo.id))) return deps.toast(T('Ei chat ta purono (encrypted na). Notun chat shuru koro.'));
     const call = newCall({ id: rnd(), cid: convo.id, peer: { id: convo.otherUserId, name: convo.title }, video, role: 'caller' });
     cur = call;
-    showCall(call, 'Calling...');
+    showCall(call, T('Calling...'));
     try {
       call.local = await getMedia(video);
       call.pc = makePc(call);
@@ -179,7 +180,7 @@ window.ERCalls = (() => {
     if (!call || call.role !== 'callee' || call.accepted) return;
     call.accepted = true;
     clearTimeout(call.ringTimer);
-    showCall(call, 'Connecting...');
+    showCall(call, T('Connecting...'));
     try {
       call.local = await getMedia(call.video);
       call.pc = makePc(call);
@@ -216,10 +217,11 @@ window.ERCalls = (() => {
     if (call.role === 'caller') {
       const kind = call.video ? 'Video' : 'Audio';
       let text;
-      if (call.connected) text = `📞 ${kind} call · ${fmt((Date.now() - call.connectedAt) / 1000)}`;
-      else if (reason === 'declined') text = `📵 ${kind} call declined`;
-      else if (reason === 'busy') text = `📵 ${kind} call busy`;
-      else text = `📵 Missed ${kind.toLowerCase()} call`;
+      const d = fmt((Date.now() - call.connectedAt) / 1000);
+      if (call.connected) text = T(`📞 ${kind} call · {d}`, { d });
+      else if (reason === 'declined') text = T(`📵 ${kind} call declined`);
+      else if (reason === 'busy') text = T(`📵 ${kind} call busy`);
+      else text = T(`📵 Missed ${kind.toLowerCase()} call`);
       deps.logCall(call.cid, text).catch(() => {});
     }
     cleanup(call);
@@ -254,13 +256,13 @@ window.ERCalls = (() => {
         <small id="call-status"></small>
       </div>
       <div class="call-ring hidden" id="call-ring">
-        <button class="call-btn accept" id="call-accept" title="Receive">✓</button>
-        <button class="call-btn decline" id="call-decline" title="Decline">✕</button>
+        <button class="call-btn accept" id="call-accept" title="${T('Receive')}">✓</button>
+        <button class="call-btn decline" id="call-decline" title="${T('Decline')}">✕</button>
       </div>
       <div class="call-controls" id="call-controls">
-        <button class="call-btn" id="call-mute" title="Mic on/off">🎤</button>
-        <button class="call-btn" id="call-cam" title="Camera on/off">📷</button>
-        <button class="call-btn decline" id="call-hang" title="Cut">⏹</button>
+        <button class="call-btn" id="call-mute" title="${T('Mic on/off')}">🎤</button>
+        <button class="call-btn" id="call-cam" title="${T('Camera on/off')}">📷</button>
+        <button class="call-btn decline" id="call-hang" title="${T('Cut')}">⏹</button>
       </div>`;
     document.body.appendChild(root);
     ui = {
@@ -287,7 +289,7 @@ window.ERCalls = (() => {
   function showRing() {
     build();
     ui.name.textContent = cur.peer.name;
-    setStatus(`Incoming ${cur.video ? 'video' : 'audio'} call`);
+    setStatus(T(cur.video ? 'Incoming video call' : 'Incoming audio call'));
     ui.ring.classList.remove('hidden');
     ui.controls.classList.add('hidden');
     ui.root.classList.remove('hidden');

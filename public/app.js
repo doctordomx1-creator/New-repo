@@ -8,6 +8,7 @@
   });
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
+  const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
   // Secret passphrase: 10-64 characters. A 6-digit PIN can be brute-forced offline, so it is not accepted.
   const PIN_RE = /^.{10,64}$/u;
   const PIN_HELP = 'Secret passphrase 10-64 character hote hobe (letter, number, symbol jeta khushi)';
@@ -58,19 +59,23 @@
       if (k === 'class') el.className = v;
       else if (k === 'style') el.style.cssText = v;
       else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'placeholder' || k === 'title' || k === 'alt') el[k] = T(String(v));
       else if (k in el) el[k] = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
     for (const c of children.flat()) {
       if (c === null || c === undefined || c === false) continue;
-      el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+      el.append(c instanceof Node ? c : document.createTextNode(typeof c === 'string' ? T(c) : String(c)));
     }
     return el;
   }
 
+  // User-written text (names, messages, bios). Never translated.
+  const U = (text) => document.createTextNode(String(text ?? ''));
+
   function toast(msg) {
     const t = $('#toast');
-    t.textContent = msg;
+    t.textContent = T(String(msg));
     t.classList.add('show');
     clearTimeout(t._timer);
     t._timer = setTimeout(() => t.classList.remove('show'), 2800);
@@ -110,8 +115,8 @@
     const today = new Date();
     const yest = new Date();
     yest.setDate(today.getDate() - 1);
-    if (d.toDateString() === today.toDateString()) return 'Aj';
-    if (d.toDateString() === yest.toDateString()) return 'Gotokal';
+    if (d.toDateString() === today.toDateString()) return T('Aj');
+    if (d.toDateString() === yest.toDateString()) return T('Gotokal');
     return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
   }
   function fmtDur(sec) {
@@ -360,9 +365,10 @@
       nameOf: (cid, uid) => {
         const c = state.convos.find((x) => x.id === cid);
         const m = c && c.members.find((x) => x.id === uid);
-        return m ? m.displayName : 'Friend';
+        return m ? m.displayName : T('Friend');
       },
       logCall: (cid, body) => sendPayload(cid, { kind: 'call', body }).then((m) => onNewMessage(m)),
+      t: T,
     });
   }
 
@@ -512,7 +518,7 @@
     head.replaceChildren(h('div', { class: 'side-top' },
       h('button', { class: 'me-btn', title: 'Amar profile', onclick: openProfileModal },
         avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 42),
-        h('div', { class: 'me-text' }, h('b', {}, state.me.displayName), h('small', {}, '@' + state.me.username))),
+        h('div', { class: 'me-text' }, h('b', {}, U(state.me.displayName)), h('small', {}, '@' + state.me.username))),
       h('div', { class: 'side-actions' },
         notifButton(),
         h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '👥'),
@@ -538,14 +544,18 @@
     body.replaceChildren(...nodes);
   }
 
-  function previewText(last, c) {
-    if (!last) return 'Message nai';
-    const who = last.senderId === state.me.id ? 'Tumi: ' : (c.type === 'group' ? last.senderName + ': ' : '');
-    if (last.deleted) return who + 'Message delete kora hoyeche';
-    if (last.kind === 'image') return who + '📷 ' + (last.body || 'Photo');
-    if (last.kind === 'audio') return who + '🎤 Voice message';
-    if (last.kind === 'video') return who + '🎥 ' + (last.body || 'Video');
-    return who + (last.body || '');
+  // Returns DOM nodes for the chat list preview. User text is never translated.
+  function previewNodes(last, c) {
+    if (!last) return [T('Message nai')];
+    const mine = last.senderId === state.me.id;
+    const who = [];
+    if (mine) who.push(T('Tumi: '));
+    else if (c.type === 'group') who.push(U(last.senderName + ': '));
+    if (last.deleted) return [...who, T('Message delete kora hoyeche')];
+    if (last.kind === 'image') return [...who, T('📷 Photo'), last.body ? U(' ' + last.body) : null];
+    if (last.kind === 'audio') return [...who, T('🎤 Voice message')];
+    if (last.kind === 'video') return [...who, T('🎥 Video'), last.body ? U(' ' + last.body) : null];
+    return [...who, U(last.body || '')];
   }
 
   function convoItem(c) {
@@ -557,8 +567,8 @@
         avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 48),
         isOnline ? h('span', { class: 'dot' }) : null),
       h('div', { class: 'convo-text' },
-        h('div', { class: 'row' }, h('b', { class: 'name' }, c.title), h('small', { class: 'time' }, last ? fmtShort(last.createdAt) : '')),
-        h('div', { class: 'row' }, h('span', { class: 'preview' }, previewText(last, c)),
+        h('div', { class: 'row' }, h('b', { class: 'name' }, U(c.title)), h('small', { class: 'time' }, last ? fmtShort(last.createdAt) : '')),
+        h('div', { class: 'row' }, h('span', { class: 'preview' }, ...previewNodes(last, c)),
           unread ? h('span', { class: 'badge' }, unread > 99 ? '99+' : String(unread)) : null)));
   }
 
@@ -568,7 +578,7 @@
         avatarEl({ name: u.displayName, avatar: u.avatar, seed: u.id }, 48),
         state.online.has(u.id) ? h('span', { class: 'dot' }) : null),
       h('div', { class: 'convo-text' },
-        h('div', { class: 'row' }, h('b', { class: 'name' }, u.displayName)),
+        h('div', { class: 'row' }, h('b', { class: 'name' }, U(u.displayName))),
         h('div', { class: 'row' }, h('span', { class: 'preview' }, '@' + u.username))));
   }
 
@@ -672,7 +682,7 @@
     if (!c) {
       box.replaceChildren(h('div', { class: 'welcome' },
         logoImg('big'),
-        h('h2', {}, 'Welcome, ' + state.me.displayName + '!'),
+        h('h2', {}, T('Welcome, '), U(state.me.displayName), '!'),
         h('p', {}, 'Kono chat select koro, othoba search kore notun bondhu khuje message pathao.'),
         h('button', { class: 'btn primary', onclick: openGroupModal }, 'Group toiri koro')));
       return;
@@ -732,7 +742,7 @@
       h('div', {
         class: 'chat-title',
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
-      }, h('b', {}, c.title), h('small', { id: 'chat-sub' }, subtitleText(c))),
+      }, h('b', {}, U(c.title)), h('small', { id: 'chat-sub' }, subtitleText(c))),
       c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Audio call', onclick: () => window.ERCalls.start(c, false) }, '📞') : null,
       c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Video call', onclick: () => window.ERCalls.start(c, true) }, '🎥') : null,
       c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Ei group ta delete (ei device theke chole jao)', onclick: () => deleteChat(c.id) }, '🗑') : null);
@@ -742,11 +752,11 @@
     const t = state.typing.get(c.id);
     if (t && t.size) {
       const names = [...t.values()].map((x) => x.name);
-      return names.join(', ') + ' typing...';
+      return names.join(', ') + T(' typing...');
     }
     if (c.type === 'direct') return state.online.has(c.otherUserId) ? 'Online' : 'Offline';
     const online = c.members.filter((m) => state.online.has(m.id)).length;
-    return `${c.members.length} jon member · ${online} jon online`;
+    return T('{n} jon member · {m} jon online', { n: c.members.length, m: online });
   }
 
   function renderSubtitle() {
@@ -770,38 +780,38 @@
       nodes.push(msgNode(m, prev, isGroup));
       prev = m;
     }
-    if (!state.messages.length) nodes.push(h('div', { class: 'empty-small' }, 'Ekhono kono message nai. Hi bolo! 👋'));
+    if (!state.messages.length) nodes.push(h('div', { class: 'empty-small' }, T('Ekhono kono message nai. Hi bolo! 👋')));
     list.replaceChildren(...nodes);
   }
 
   function contentNode(m) {
-    if (m.deleted) return h('div', { class: 'text' }, 'Ei message ta delete kora hoyeche');
+    if (m.deleted) return h('div', { class: 'text' }, T('Ei message ta delete kora hoyeche'));
     if (m.kind === 'image') {
       return h('div', { class: 'media' },
         h('a', { href: m.attachment, target: '_blank', rel: 'noopener' },
           h('img', { src: m.attachment, alt: 'Photo', loading: 'lazy' })),
-        m.body ? h('div', { class: 'text' }, m.body) : null);
+        m.body ? h('div', { class: 'text' }, U(m.body)) : null);
     }
     if (m.kind === 'video') {
       if (m.attachment) {
         return h('div', { class: 'media' },
           h('video', { controls: true, playsinline: true, preload: 'metadata', src: m.attachment }),
-          m.body ? h('div', { class: 'text' }, m.body) : null);
+          m.body ? h('div', { class: 'text' }, U(m.body)) : null);
       }
       if (m.pendingMedia) {
         return h('div', { class: 'media' },
           h('button', { class: 'btn ghost', type: 'button', onclick: () => loadVideo(m) },
-            '▶ Video dekho' + (m.duration ? ' (' + fmtDur(m.duration) + ')' : '')),
-          m.body ? h('div', { class: 'text' }, m.body) : null);
+            T('▶ Video dekho') + (m.duration ? ' (' + fmtDur(m.duration) + ')' : '')),
+          m.body ? h('div', { class: 'text' }, U(m.body)) : null);
       }
-      return h('div', { class: 'text' }, m.body || 'Video load hocche na');
+      return h('div', { class: 'text' }, U(m.body || T('Video load hocche na')));
     }
     if (m.kind === 'audio') {
       return h('div', { class: 'audio' },
         h('audio', { controls: true, preload: 'metadata', src: m.attachment }),
         m.duration ? h('small', { class: 'muted' }, fmtDur(m.duration)) : null);
     }
-    return h('div', { class: 'text' }, m.body);
+    return h('div', { class: 'text' }, U(m.body));
   }
 
   async function loadVideo(m) {
@@ -823,7 +833,7 @@
         ? avatarEl({ name: m.senderName, avatar: m.senderAvatar, seed: m.senderId }, 30)
         : h('div', { class: 'av-spacer' })) : null,
       h('div', { class: 'bubble' + (m.deleted ? ' deleted' : '') },
-        showName ? h('div', { class: 'sender' }, m.senderName) : null,
+        showName ? h('div', { class: 'sender' }, U(m.senderName)) : null,
         contentNode(m),
         h('div', { class: 'meta' },
           h('span', {}, fmtTime(m.createdAt)),
@@ -951,7 +961,7 @@
   function deleteChat(cid) {
     const c = state.convos.find((x) => x.id === cid);
     if (!c) return;
-    if (!confirm(`"${c.title}" group theke tumi bairo hoye jabe. Ei device er chat data o mucha hobe. Continue?`)) return;
+    if (!confirm(T('"{c}" group theke tumi bairo hoye jabe. Ei device er chat data o mucha hobe. Continue?', { c: c.title }))) return;
     sb.rpc('leave_conversation', { cid }).then(({ error }) => {
       if (error) return toast(fail(error).message);
       chatKeys.delete(cid);
@@ -1400,10 +1410,10 @@
       openModal('Profile', [
         h('div', { class: 'profile-view' },
           avatarEl({ name: user.displayName, avatar: user.avatar, seed: user.id }, 120),
-          h('h2', {}, user.displayName),
+          h('h2', {}, U(user.displayName)),
           h('div', { class: 'muted' }, '@' + user.username),
-          h('p', { class: 'bio' }, user.bio || 'Bio nai'),
-          h('small', { class: 'muted' }, 'Joined: ' + new Date(user.createdAt).toLocaleDateString()),
+          h('p', { class: 'bio' }, user.bio ? U(user.bio) : T('Bio nai')),
+          h('small', { class: 'muted' }, T('Joined: {d}', { d: new Date(user.createdAt).toLocaleDateString() })),
           h('div', { class: 'status' }, state.online.has(user.id) ? '● Online' : '○ Offline')),
       ], user.id !== state.me.id
         ? [h('button', { class: 'btn primary', onclick: () => startDirect(user.id) }, 'Message')]
@@ -1413,11 +1423,11 @@
 
   function openGroupInfo(c) {
     openModal(c.title, [
-      h('div', { class: 'muted', style: 'margin-bottom:8px' }, c.members.length + ' jon member'),
+      h('div', { class: 'muted', style: 'margin-bottom:8px' }, T('{n} jon member', { n: c.members.length })),
       ...c.members.map((m) => h('div', { class: 'member-row' },
         avatarEl({ name: m.displayName, avatar: m.avatar, seed: m.id }, 38),
         h('div', {},
-          h('b', {}, m.displayName + (m.id === state.me.id ? ' (tumi)' : '')),
+          h('b', {}, U(m.displayName), m.id === state.me.id ? T(' (tumi)') : null),
           h('div', { class: 'muted' }, '@' + m.username)),
         h('span', { class: 'muted' }, state.online.has(m.id) ? '● online' : ''))),
     ]);
@@ -1432,7 +1442,7 @@
     const results = h('div', { class: 'results' });
 
     const drawChips = () => chips.replaceChildren(...[...selected.values()].map((u) =>
-      h('span', { class: 'chip' }, u.displayName,
+      h('span', { class: 'chip' }, U(u.displayName),
         h('button', { type: 'button', title: 'Remove', onclick: () => { selected.delete(u.id); drawChips(); drawResults(lastResults); } }, '×'))));
 
     const drawResults = (users) => {
@@ -1446,7 +1456,7 @@
             },
           },
           avatarEl({ name: u.displayName, avatar: u.avatar, seed: u.id }, 34),
-          h('div', {}, h('b', {}, u.displayName), h('small', {}, ' @' + u.username)),
+          h('div', {}, h('b', {}, U(u.displayName)), h('small', {}, ' @' + u.username)),
           h('span', { class: 'tick' }, selected.has(u.id) ? '✓' : '+')))
         : [h('div', { class: 'empty-small' }, 'Kono user paoa jay ni')]));
     };
@@ -1464,7 +1474,7 @@
       try {
         const members = [...selected.values()];
         const missing = members.filter((u) => !u.pubkey).map((u) => u.displayName);
-        if (missing.length) throw new Error(missing.join(', ') + ' ekhono secure hoy nai. Tar login kora dorkar.');
+        if (missing.length) throw new Error(T('{names} ekhono secure hoy nai. Tar login kora dorkar.', { names: missing.join(', ') }));
         if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
         const key = await EC.newChatKey();
         const wraps = { [state.me.id]: await EC.wrapChatKey(key, state.me.pubkey) };
@@ -1514,5 +1524,6 @@
     if (e.reason && e.reason.message) toast(e.reason.message);
   });
 
+  $('#conn').textContent = T('Connection nai, abar connect hocche...');
   boot();
 })();
