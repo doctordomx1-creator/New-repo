@@ -7,6 +7,13 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   });
   const BUCKET = 'chat-media';
+  const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
+  const PIN_RE = /^\d{6,12}$/;
+  const LOCKED_TEXT = '🔒 Ei message ta ei device e kholte parchi na';
+  const LEGACY_CHAT = 'Ei chat ta purono (encrypted na). Notun chat shuru koro.';
+  const chatKeys = new Map();            // conversationId -> AES chat key (memory only)
+  const mediaUrls = new Map();           // storage path -> decrypted blob URL (memory only)
+  let myPriv = null;                     // my identity private key (non-extractable)
 
   /* ================= state ================= */
   const state = {
@@ -146,6 +153,7 @@
       bio: r.bio || '',
       avatar: r.avatar_url ?? r.avatar ?? null,
       createdAt: r.created_at ?? r.createdAt,
+      pubkey: r.pubkey ?? null,
     };
   }
 
@@ -160,11 +168,56 @@
     (data || []).forEach((r) => state.profiles.set(r.id, { displayName: r.display_name, avatar: r.avatar_url }));
   }
 
-  // Normalizes a message row (from REST, RPC or realtime) into the UI shape.
-  function normMsg(r, sender) {
+  /* ================= e2ee helpers ================= */
+  // Returns the chat key for a conversation (cached in memory after the first unwrap).
+  async function keyFor(cid, wrap) {
+    if (chatKeys.has(cid)) return chatKeys.get(cid);
+    if (!wrap || !myPriv) return null;
+    const k = await EC.unwrapChatKey(wrap, myPriv);
+    chatKeys.set(cid, k);
+    return k;
+  }
+
+  async function chatKeyFor(cid) {
+    if (chatKeys.has(cid)) return chatKeys.get(cid);
+    let c = state.convos.find((x) => x.id === cid);
+    if (!c) { await loadConvos().catch(() => {}); c = state.convos.find((x) => x.id === cid); }
+    return c ? keyFor(cid, c.wrappedKey).catch(() => null) : null;
+  }
+
+  // Decrypts a media file into a blob URL (cached per storage path).
+  async function mediaUrl(path, p) {
+    if (mediaUrls.has(path)) return mediaUrls.get(path);
+    const res = await fetch(attachUrl(path));
+    if (!res.ok) throw new Error('File download hocche na');
+    const plain = await EC.openFile(await res.arrayBuffer(), p.k, p.iv);
+    const url = URL.createObjectURL(new Blob([plain], { type: p.m || 'application/octet-stream' }));
+    mediaUrls.set(path, url);
+    return url;
+  }
+
+  // Turns a stored row into displayable fields. Rows written before E2EE have plaintext in body.
+  async function unpackRow(r, cid, key, full) {
+    if (r.deleted) return { body: null, attachment: null, duration: null, locked: false };
+    if (!EC.isSealed(r.body)) {
+      return { body: r.body || null, attachment: full ? attachUrl(r.attachment_path) : null,
+        duration: r.duration || null, locked: false };
+    }
+    if (!key) return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true };
+    let p;
+    try { p = await EC.openJSON(key, r.body, cid); } catch { return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true }; }
+    let attachment = null;
+    if (full && r.attachment_path) {
+      try { attachment = await mediaUrl(r.attachment_path, p); } catch { attachment = null; }
+    }
+    return { body: p.b || null, attachment, duration: p.d || null, locked: false };
+  }
+
+  // Normalizes a message row (from REST or realtime) into the UI shape.
+  async function decodeMsg(r, sender, key) {
     const cached = state.profiles.get(r.sender_id) || { displayName: '?', avatar: null };
     const s = sender || cached;
-    const deleted = !!r.deleted;
+    const u = await unpackRow(r, r.conversation_id, key, true);
     return {
       id: Number(r.id),
       conversationId: r.conversation_id,
@@ -172,16 +225,17 @@
       senderName: s.displayName,
       senderAvatar: s.avatar || null,
       kind: r.kind || 'text',
-      body: deleted ? null : r.body,
-      attachment: deleted ? null : attachUrl(r.attachment_path),
-      duration: r.duration || null,
-      deleted,
+      body: u.body,
+      attachment: u.attachment,
+      duration: u.duration,
+      deleted: !!r.deleted,
+      locked: u.locked,
       createdAt: r.created_at,
     };
   }
 
-  // Normalizes a conversation row from list_conversations()
-  function normConvo(r) {
+  // Normalizes a conversation row from list_conversations(); the last message preview is decrypted.
+  async function normConvo(r) {
     const members = (r.members || []).map(toProfile);
     members.forEach(cacheProfile);
     const me = state.me.id;
@@ -194,14 +248,14 @@
       avatar = o ? o.avatar : null;
       otherUserId = o ? o.id : null;
     }
+    const wrappedKey = r.my_key || null;
     let lastMessage = null;
     if (r.last_message) {
       const lm = r.last_message;
-      lastMessage = {
-        ...lm,
-        attachment: lm.attachment ? attachUrl(lm.attachment) : null,
-        deleted: !!lm.deleted,
-      };
+      const key = await keyFor(r.id, wrappedKey).catch(() => null);
+      const u = await unpackRow({ body: lm.body, attachment_path: lm.attachment, duration: lm.duration, deleted: lm.deleted },
+        r.id, key, false);
+      lastMessage = { ...lm, body: u.body, attachment: null, deleted: !!lm.deleted, locked: u.locked };
     }
     return {
       id: r.id,
@@ -210,6 +264,7 @@
       avatar,
       otherUserId,
       members,
+      wrappedKey,
       lastMessage,
       unread: Number(r.unread) || 0,
       updatedAt: r.updated_at,
@@ -228,6 +283,8 @@
       !isLogin ? labelled('Tomar naam (display name)', h('input', { name: 'displayName', placeholder: 'jemon: Rahim Ahmed', maxlength: 40, required: true, autocomplete: 'name' })) : null,
       labelled('Username', h('input', { name: 'username', placeholder: 'a-z, 0-9, _ (jemon rahim_01)', maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
       labelled('Password', h('input', { name: 'password', type: 'password', placeholder: 'kompokhe 6 character', maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
+      !isLogin ? labelled('Secret PIN (6-12 ta digit)', h('input', { name: 'pin', type: 'password', inputmode: 'numeric', placeholder: 'jemon: 123456', maxlength: 12, required: true, autocomplete: 'new-password' })) : null,
+      !isLogin ? h('small', { class: 'muted' }, 'PIN diye tomar message encrypted hoy. PIN bhule gele notun device e purono message kholbe na. Kauke dibe na.') : null,
       error ? h('div', { class: 'error' }, error) : null,
       h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : 'Account toiri koro'));
 
@@ -242,6 +299,8 @@
         if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username 3-20 character, shudhu a-z, 0-9 ar _');
         if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Naam 1-40 character hote hobe');
         if (password.length < 6) throw new Error('Password kompokhe 6 character hote hobe');
+        const pin = String(data.pin || '').trim();
+        if (!isLogin && !PIN_RE.test(pin)) throw new Error('PIN 6-12 ta digit (0-9) hote hobe');
         btn.disabled = true;
         btn.textContent = 'Opekkha koro...';
         if (isLogin) {
@@ -255,6 +314,7 @@
           });
           if (err) throw fail(err);
           if (!out.session) throw new Error('Account toiri hoyeche kintu login hocche na. Supabase Auth settings check koro.');
+          await setupKeys(out.session.user.id, pin);
         }
         const { data: { session } } = await sb.auth.getSession();
         await startApp(session.user.id);
@@ -277,14 +337,98 @@
     if (error || !data) throw new Error('Profile paoa jay ni. Abar login koro.');
     state.me = toProfile(data);
     cacheProfile(state.me);
+    await ensureIdentity(uid);
     await loadConvos();
     buildShell();
     connectRealtime();
   }
 
+  /* ----- identity keys (PIN) ----- */
+  // Creates the identity key pair, stores the PIN-wrapped private key on the server and keeps the rest on this device.
+  async function setupKeys(uid, pin) {
+    const id = await EC.createIdentity(pin);
+    const { error: kErr } = await sb.from('user_keys').upsert({ user_id: uid, enc_privkey: id.encPrivkey, pin_salt: id.pinSalt });
+    if (kErr) throw fail(kErr);
+    const { error: pErr } = await sb.from('profiles').update({ pubkey: id.pubkey }).eq('id', uid);
+    if (pErr) throw fail(pErr);
+    await EC.local.set('identity', uid, id.privateKey);
+    return id;
+  }
+
+  // Full-page PIN prompt. mode: 'setup' (new PIN) or 'restore' (existing PIN).
+  function askPin(mode, error = '') {
+    return new Promise((resolve) => {
+      const setup = mode === 'setup';
+      const input = h('input', { name: 'pin', type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'off', placeholder: '6-12 ta digit', required: true });
+      const form = h('form', { class: 'auth-form' },
+        h('h2', {}, setup ? 'Secret PIN set koro' : 'PIN diye message unlock koro'),
+        h('p', { class: 'muted' }, setup
+          ? 'Ei PIN diye tomar message encrypted hobe. PIN bhule gele notun device e purono message kholbe na.'
+          : 'Ei device e tomar chat key nai. Account er PIN din.'),
+        labelled(setup ? 'Notun PIN (6-12 ta digit)' : 'PIN', input),
+        error ? h('div', { class: 'error' }, error) : null,
+        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'PIN save koro' : 'Unlock'),
+        h('button', {
+          class: 'btn ghost wide', type: 'button',
+          onclick: async () => {
+            await sb.auth.signOut().catch(() => {});
+            await EC.local.clearAll().catch(() => {});
+            renderAuth();
+          },
+        }, 'Logout'));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const pin = input.value.trim();
+        if (!PIN_RE.test(pin)) return askPin(mode, 'PIN 6-12 ta digit hote hobe').then(resolve);
+        resolve(pin);
+      });
+      $('#root').replaceChildren(h('div', { class: 'auth-wrap' },
+        h('div', { class: 'brand-big' }, logoImg('big'), h('h1', {}, 'ER Moto')),
+        form));
+      input.focus();
+    });
+  }
+
+  // Makes sure this device has my private identity key. Restores it with PIN, or sets up keys for old accounts.
+  async function ensureIdentity(uid) {
+    let id = await EC.local.get('identity', uid).catch(() => null);
+    if (!id) {
+      const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', uid).maybeSingle();
+      if (error) throw fail(error);
+      if (row) {
+        let pin = await askPin('restore');
+        for (;;) {
+          try {
+            id = await EC.restoreIdentity(pin, row.enc_privkey, row.pin_salt);
+            break;
+          } catch {
+            pin = await askPin('restore', 'PIN bhul. Abar chesta koro.');
+          }
+        }
+        await EC.local.set('identity', uid, id);
+      } else {
+        // account made before E2EE: set a PIN now
+        const pin = await askPin('setup');
+        const made = await setupKeys(uid, pin);
+        id = made.privateKey;
+        state.me.pubkey = made.pubkey;
+      }
+    }
+    myPriv = id;
+    if (!state.me.pubkey) {
+      const { data } = await sb.from('profiles').select('pubkey').eq('id', uid).single();
+      state.me.pubkey = (data && data.pubkey) || null;
+    }
+  }
+
   function handleSignedOut() {
     if (state.chan) { sb.removeChannel(state.chan); state.chan = null; }
     stopRecording(false);
+    chatKeys.clear();
+    mediaUrls.forEach((u) => URL.revokeObjectURL(u));
+    mediaUrls.clear();
+    myPriv = null;
+    EC.local.clearAll().catch(() => {});
     Object.assign(state, {
       me: null, convos: [], activeId: null, messages: [], hasMore: false,
       online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '',
@@ -408,7 +552,7 @@
 
   async function searchUsers(query) {
     const q = cleanQuery(query.trim());
-    let req = sb.from('profiles').select('id,username,display_name,bio,avatar_url,created_at')
+    let req = sb.from('profiles').select('id,username,display_name,bio,avatar_url,created_at,pubkey')
       .neq('id', state.me.id).limit(20);
     req = q
       ? req.or(`username.ilike.%${q}%,display_name.ilike.%${q}%`).order('display_name')
@@ -436,7 +580,7 @@
   async function loadConvos() {
     const { data, error } = await sb.rpc('list_conversations');
     if (error) throw fail(error);
-    state.convos = (data || []).map(normConvo);
+    state.convos = await Promise.all((data || []).map(normConvo));
   }
   async function refreshConvos() {
     try { await loadConvos(); refreshSide(); renderSubtitle(); } catch { /* next event retries */ }
@@ -444,7 +588,16 @@
 
   async function startDirect(userId) {
     try {
-      const { data, error } = await sb.rpc('create_direct_conversation', { other: userId });
+      const { data: other, error: oErr } = await sb.from('profiles').select('pubkey').eq('id', userId).single();
+      if (oErr) throw fail(oErr);
+      if (!other || !other.pubkey) throw new Error('Oi user ekhono secure hoy nai. Tar login kora dorkar.');
+      if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
+      const key = await EC.newChatKey();
+      const myWrap = await EC.wrapChatKey(key, state.me.pubkey);
+      const otherWrap = await EC.wrapChatKey(key, other.pubkey);
+      const { data, error } = await sb.rpc('create_direct_conversation', {
+        other: userId, my_wrap: myWrap, other_wrap: otherWrap,
+      });
       if (error) throw fail(error);
       closeModal();
       await loadConvos();
@@ -551,7 +704,8 @@
       h('div', {
         class: 'chat-title',
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
-      }, h('b', {}, c.title), h('small', { id: 'chat-sub' }, subtitleText(c))));
+      }, h('b', {}, c.title), h('small', { id: 'chat-sub' }, subtitleText(c))),
+      c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Ei group ta delete (ei device theke chole jao)', onclick: () => deleteChat(c.id) }, '🗑') : null);
   }
 
   function subtitleText(c) {
@@ -633,9 +787,10 @@
     if (error) throw fail(error);
     const rows = data || [];
     const hasMore = rows.length > 40;
-    const messages = rows.slice(0, 40).reverse().map((r) => normMsg(r, r.sender
+    const key = await chatKeyFor(cid);
+    const messages = await Promise.all(rows.slice(0, 40).reverse().map((r) => decodeMsg(r, r.sender
       ? { displayName: r.sender.display_name, avatar: r.sender.avatar_url }
-      : null));
+      : null, key)));
     return { messages, hasMore };
   }
 
@@ -691,21 +846,65 @@
     typingPing();
   }
 
-  // inserts a message row and returns the normalized message
-  async function insertMessage(cid, row) {
+  // Uploads encrypted bytes to storage. Returns the storage path.
+  async function uploadCipher(bytes) {
+    const path = `${state.me.id}/${randomHex(24)}.bin`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type: 'application/octet-stream' }), {
+      contentType: 'application/octet-stream',
+      upsert: false,
+    });
+    if (error) throw fail(error);
+    return path;
+  }
+
+  // Sends one message. Body and media are encrypted with the chat key; the server only sees ciphertext.
+  // media: plain Uint8Array (optional). Returns the normalized message.
+  async function sendPayload(cid, { kind = 'text', body = '', media = null, mime = null, duration = null }) {
+    const key = await chatKeyFor(cid);
+    if (!key) throw new Error(LEGACY_CHAT);
+    const payload = { t: kind, b: body };
+    let path = null;
+    let localUrl = null;
+    if (media) {
+      const f = await EC.sealFile(media);
+      path = await uploadCipher(f.data);
+      payload.k = f.key;
+      payload.iv = f.iv;
+      payload.m = mime;
+      if (duration) payload.d = duration;
+      localUrl = URL.createObjectURL(new Blob([media], { type: mime || 'application/octet-stream' }));
+      mediaUrls.set(path, localUrl);
+    }
+    const sealed = await EC.sealJSON(key, payload, cid);
     const { data, error } = await sb.from('messages')
       .insert({
         conversation_id: cid,
         sender_id: state.me.id,
-        kind: row.kind || 'text',
-        body: row.body || '',
-        attachment_path: row.path || null,
-        duration: row.duration || null,
+        kind,
+        body: sealed,
+        attachment_path: path,
+        duration: null,
       })
       .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at')
       .single();
-    if (error) throw fail(error);
-    return normMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar });
+    if (error) {
+      if (path) sb.storage.from(BUCKET).remove([path]).catch(() => {});
+      throw fail(error);
+    }
+    return decodeMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar }, key);
+  }
+
+  function deleteChat(cid) {
+    const c = state.convos.find((x) => x.id === cid);
+    if (!c) return;
+    if (!confirm(`"${c.title}" group theke tumi bairo hoye jabe. Ei device er chat data o mucha hobe. Continue?`)) return;
+    sb.rpc('leave_conversation', { cid }).then(({ error }) => {
+      if (error) return toast(fail(error).message);
+      chatKeys.delete(cid);
+      state.convos = state.convos.filter((x) => x.id !== cid);
+      closeChat();
+      toast('Group delete hoyeche');
+    }, (e) => toast(e.message));
   }
 
   async function uploadBlob(blob, ext) {
@@ -728,7 +927,7 @@
     state.drafts[cid] = '';
     stopTyping(cid);
     try {
-      const m = await insertMessage(cid, { kind: 'text', body });
+      const m = await sendPayload(cid, { kind: 'text', body });
       onNewMessage(m);
     } catch (e) {
       const again = $('#composer textarea');
@@ -749,8 +948,8 @@
       toast('Photo pathano hocche...');
       const blob = await compressImage(f, 1600);
       if (blob.size > IMAGE_MAX_BYTES) throw new Error('Image khub boro');
-      const path = await uploadBlob(blob, 'jpg');
-      const m = await insertMessage(cid, { kind: 'image', path, body: caption });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const m = await sendPayload(cid, { kind: 'image', body: caption, media: bytes, mime: 'image/jpeg' });
       if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
       onNewMessage(m);
     } catch (err) { toast(err.message); }
@@ -790,9 +989,8 @@
       if (blob.size > AUDIO_MAX_BYTES) return toast('Voice 10MB er beshi hobe na');
       try {
         toast('Voice pathano hocche...');
-        const ext = { webm: 'webm', ogg: 'ogg', mp4: 'm4a', mpeg: 'mp3' }[(blob.type.split(';')[0].split('/')[1]) || 'webm'] || 'webm';
-        const path = await uploadBlob(blob, ext);
-        const m = await insertMessage(r.cid, { kind: 'audio', path, duration: dur });
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const m = await sendPayload(r.cid, { kind: 'audio', media: bytes, mime: blob.type || 'audio/webm', duration: dur });
         onNewMessage(m);
       } catch (e) { toast(e.message); }
     };
@@ -939,7 +1137,8 @@
     const id = Number(r.id);
     if (r.conversation_id === state.activeId && state.messages.some((x) => x.id === id)) return;
     await ensureProfiles([r.sender_id]);
-    onNewMessage(normMsg(r));
+    const key = await chatKeyFor(r.conversation_id);
+    onNewMessage(await decodeMsg(r, null, key));
   }
 
   async function onProfileChanged(r) {
@@ -1177,10 +1376,18 @@
       if (!name) { toast('Group er naam din'); return; }
       if (!selected.size) { toast('Antot 1 jon member select koro'); return; }
       try {
+        const members = [...selected.values()];
+        const missing = members.filter((u) => !u.pubkey).map((u) => u.displayName);
+        if (missing.length) throw new Error(missing.join(', ') + ' ekhono secure hoy nai. Tar login kora dorkar.');
+        if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
+        const key = await EC.newChatKey();
+        const wraps = { [state.me.id]: await EC.wrapChatKey(key, state.me.pubkey) };
+        for (const u of members) wraps[u.id] = await EC.wrapChatKey(key, u.pubkey);
         const { data, error } = await sb.rpc('create_group_conversation', {
-          group_name: name, member_ids: [...selected.keys()],
+          group_name: name, member_ids: members.map((u) => u.id), wraps,
         });
         if (error) throw fail(error);
+        chatKeys.set(data, key);
         closeModal();
         await loadConvos();
         openConvo(data);
