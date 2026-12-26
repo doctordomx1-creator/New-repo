@@ -744,8 +744,8 @@ body { color: var(--text); }
 }
 .chat-head .icon-btn:hover { color: #0891b2; box-shadow: 0 12px 26px rgba(34, 211, 238, .28); transform: translateY(-1px); }
 .chat-head .icon-btn:active { transform: scale(.94); }
-.chat-head .icon-btn.call[title*="Video"] { color: #7c3aed; }
-.chat-head .icon-btn.call[title*="Video"]:hover { color: #6d28d9; box-shadow: 0 12px 26px rgba(139, 92, 246, .3); }
+.chat-head .icon-btn.head-call[title*="Video"] { color: #7c3aed; }
+.chat-head .icon-btn.head-call[title*="Video"]:hover { color: #6d28d9; box-shadow: 0 12px 26px rgba(139, 92, 246, .3); }
 
 .composer .tool {
   width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #64748b;
@@ -768,3 +768,11 @@ body { color: var(--text); }
 .attach-ic.tone-amber { background: linear-gradient(145deg, #fbbf24, #d97706); }
 .attach-item small { color: #334155; }
 .attach-item:hover small { color: #0f172a; }
+
+/* fixes: header call buttons must not reuse the fullscreen .call overlay; cancel only while recording */
+.chat-head .head-call { position: static; inset: auto; z-index: auto; display: inline-flex; flex-direction: initial; padding: 0; background: linear-gradient(145deg, #ffffff, #eef6ff); }
+.composer:not(.recording) .tool.cancel { display: none; }
+.composer.recording .tool.cancel { display: inline-flex; }
+.app .act.del { color: #ef4444; opacity: .7; padding: 0 4px; }
+.app .act.del:hover { opacity: 1; background: rgba(239, 68, 68, .1); }
+.app .act svg { display: block; }

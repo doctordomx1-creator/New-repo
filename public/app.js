@@ -89,6 +89,8 @@
     send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
     close: '<path d="M18 6L6 18M6 6l12 12"/>',
+    reply: '<path d="M9 17l-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',
+    eyeoff: '<path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-6 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.1A10.9 10.9 0 0 1 12 5c6 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   };
   function icon(name, size = 20) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1020,8 +1022,8 @@
         class: 'chat-title',
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
       }, h('b', {}, U(c.title)), h('small', { id: 'chat-sub' }, subtitleText(c))),
-      c.type === 'direct' ? h('button', { class: 'icon-btn call', title: 'Audio call', 'aria-label': 'Audio call', onclick: () => window.ERCalls.start(c, false) }, icon('phone', 20)) : null,
-      c.type === 'direct' ? h('button', { class: 'icon-btn call', title: 'Video call', 'aria-label': 'Video call', onclick: () => window.ERCalls.start(c, true) }, icon('video', 21)) : null,
+      c.type === 'direct' ? h('button', { class: 'icon-btn head-call', title: 'Audio call', 'aria-label': 'Audio call', onclick: () => window.ERCalls.start(c, false) }, icon('phone', 20)) : null,
+      c.type === 'direct' ? h('button', { class: 'icon-btn head-call', title: 'Video call', 'aria-label': 'Video call', onclick: () => window.ERCalls.start(c, true) }, icon('video', 21)) : null,
       c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Delete this group from this device', 'aria-label': 'Delete group', onclick: () => deleteChat(c.id) }, icon('trash', 20)) : null,
     ];
     head.replaceChildren(...items.filter(Boolean));
@@ -1130,9 +1132,9 @@
         h('div', { class: 'meta' },
           h('span', { class: 'time' }, fmtTime(m.createdAt)),
           mine && !m.deleted ? tickNode(m) : null,
-          !m.deleted ? h('button', { class: 'act', title: 'Reply', onclick: () => setReply(m) }, '↩') : null,
-          !m.deleted ? h('button', { class: 'act', title: 'Amar kache theke hide (onno kew dekhbe)', onclick: () => hideMessage(m.id) }, '🙈') : null,
-          mine && !m.deleted ? h('button', { class: 'del', onclick: () => deleteMessage(m.id) }, 'Delete') : null)));
+          !m.deleted ? h('button', { class: 'act', title: 'Reply', 'aria-label': 'Reply', onclick: () => setReply(m) }, icon('reply', 15)) : null,
+          !m.deleted ? h('button', { class: 'act', title: 'Hide for me', 'aria-label': 'Hide for me', onclick: () => hideMessage(m.id) }, icon('eyeoff', 15)) : null,
+          mine && !m.deleted ? h('button', { class: 'act del', title: 'Delete', 'aria-label': 'Delete', onclick: () => deleteMessage(m.id) }, icon('trash', 15)) : null)));
   }
 
   async function fetchMessages(cid, before) {
