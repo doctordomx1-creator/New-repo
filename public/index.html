@@ -17,6 +17,31 @@
   <div id="root"></div>
   <div id="modal-root"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script>
+  /* Boot diagnostics: if the app shows a black screen on an old phone, show the real error on screen. */
+  (function () {
+    function show(msg) {
+      var box = document.getElementById('boot-err');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'boot-err';
+        box.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;background:#fff;color:#000;font:13px monospace;padding:12px;white-space:pre-wrap;word-break:break-all;max-height:60vh;overflow:auto;border-bottom:3px solid #c00';
+        (document.body || document.documentElement).appendChild(box);
+      }
+      box.textContent += msg + '\n';
+    }
+    window.addEventListener('error', function (e) {
+      show('JS error: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      show('Promise error: ' + (e.reason && (e.reason.message || e.reason)));
+    });
+    setTimeout(function () {
+      var root = document.getElementById('root');
+      if (!root || !root.children.length) show('App 8 second e load hoy ni. Ei text ta screenshot pathao. WebView: ' + navigator.userAgent);
+    }, 8000);
+  })();
+  </script>
   <script src="/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
   <script src="/crypto.js"></script>
