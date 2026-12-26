@@ -68,7 +68,10 @@
       else if (k in el) el[k] = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
-    for (const c of children.flat()) {
+    // flatten one level (Array.prototype.flat is missing on older Android WebViews)
+    const flatKids = [];
+    for (const c of children) { if (Array.isArray(c)) flatKids.push(...c); else flatKids.push(c); }
+    for (const c of flatKids) {
       if (c === null || c === undefined || c === false) continue;
       el.append(c instanceof Node ? c : document.createTextNode(typeof c === 'string' ? T(c) : String(c)));
     }
@@ -359,7 +362,8 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const data = Object.fromEntries(new FormData(form));
+      const data = {};
+      new FormData(form).forEach((v, k) => { data[k] = v; });
       const username = String(data.username || '').trim().toLowerCase();
       const password = String(data.password || '');
       const displayName = String(data.displayName || '').trim();
