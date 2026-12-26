@@ -75,6 +75,36 @@
     return el;
   }
 
+  // Line icons (static markup, stroke = currentColor). Used instead of emoji for a consistent premium look.
+  const ICON_PATHS = {
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
+    video: '<rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M22 8.5l-6 4 6 4z"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+    smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+    close: '<path d="M18 6L6 18M6 6l12 12"/>',
+  };
+  function icon(name, size = 20) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.9');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = ICON_PATHS[name] || '';
+    return svg;
+  }
+
   // User-written text (names, messages, bios). Never translated.
   const U = (text) => document.createTextNode(String(text ?? ''));
 
@@ -933,17 +963,17 @@
     list.addEventListener('scroll', () => { if (list.scrollTop < 80) loadOlder(); });
 
     const attachItems = [
-      { label: 'Photo', icon: '🖼️', bg: '#ede9fe', run: () => fileInput.click() },
-      { label: 'Video', icon: '🎬', bg: '#fce7f3', run: () => videoInput.click() },
-      { label: 'Audio', icon: '🎵', bg: '#e0f2fe', run: () => audioInput.click() },
-      { label: 'Voice', icon: '🎤', bg: '#dcfce7', run: () => startRecording(c.id) },
-      { label: 'Document', icon: '📄', bg: '#fef3c7', run: () => docInput.click() },
+      { label: 'Photo', icon: 'image', tone: 'violet', run: () => fileInput.click() },
+      { label: 'Video', icon: 'video', tone: 'pink', run: () => videoInput.click() },
+      { label: 'Audio', icon: 'music', tone: 'sky', run: () => audioInput.click() },
+      { label: 'Voice', icon: 'mic', tone: 'mint', run: () => startRecording(c.id) },
+      { label: 'Document', icon: 'file', tone: 'amber', run: () => docInput.click() },
     ];
     const attachSheet = h('div', { id: 'attach-sheet', class: 'attach-sheet hidden' },
       attachItems.map((it) => h('button', {
         type: 'button', class: 'attach-item',
         onclick: () => { toggleAttach(false); it.run(); },
-      }, h('span', { class: 'attach-ic', style: `background:${it.bg}` }, it.icon), h('small', {}, it.label))));
+      }, h('span', { class: 'attach-ic tone-' + it.tone }, icon(it.icon, 24)), h('small', {}, it.label))));
 
     const form = h('form', {
       id: 'composer', class: 'composer',
@@ -954,12 +984,12 @@
       },
     },
       attachSheet,
-      h('button', { type: 'button', id: 'plus-btn', class: 'plus', title: 'Attach', 'aria-label': 'Attach', onclick: (e) => { e.stopPropagation(); toggleAttach(); } }, '+'),
-      h('button', { type: 'button', class: 'tool', title: 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, '😊'),
+      h('button', { type: 'button', id: 'plus-btn', class: 'plus', title: 'Attach', 'aria-label': 'Attach', onclick: (e) => { e.stopPropagation(); toggleAttach(); } }, icon('plus', 24)),
+      h('button', { type: 'button', class: 'tool emoji-btn', title: 'Emoji', 'aria-label': 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, icon('smile', 22)),
       ta,
       h('div', { class: 'rec-info' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00')),
-      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel recording', onclick: () => stopRecording(false) }, '✕'),
-      h('button', { class: 'btn primary send', type: 'submit', title: 'Send' }, '➤'),
+      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel recording', 'aria-label': 'Cancel', onclick: () => stopRecording(false) }, icon('close', 20)),
+      h('button', { class: 'btn primary send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, icon('send', 21)),
       fileInput,
       videoInput,
       audioInput,
@@ -983,16 +1013,18 @@
     const head = $('#chat-head');
     const c = activeConvo();
     if (!head || !c) return;
-    head.replaceChildren(
-      h('button', { class: 'back-btn', title: 'Back', onclick: closeChat }, '←'),
+    const items = [
+      h('button', { class: 'back-btn', title: 'Back', 'aria-label': 'Back', onclick: closeChat }, icon('back', 22)),
       avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 42),
       h('div', {
         class: 'chat-title',
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
       }, h('b', {}, U(c.title)), h('small', { id: 'chat-sub' }, subtitleText(c))),
-      c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Audio call', onclick: () => window.ERCalls.start(c, false) }, '📞') : null,
-      c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Video call', onclick: () => window.ERCalls.start(c, true) }, '🎥') : null,
-      c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Ei group ta delete (ei device theke chole jao)', onclick: () => deleteChat(c.id) }, '🗑') : null);
+      c.type === 'direct' ? h('button', { class: 'icon-btn call', title: 'Audio call', 'aria-label': 'Audio call', onclick: () => window.ERCalls.start(c, false) }, icon('phone', 20)) : null,
+      c.type === 'direct' ? h('button', { class: 'icon-btn call', title: 'Video call', 'aria-label': 'Video call', onclick: () => window.ERCalls.start(c, true) }, icon('video', 21)) : null,
+      c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Delete this group from this device', 'aria-label': 'Delete group', onclick: () => deleteChat(c.id) }, icon('trash', 20)) : null,
+    ];
+    head.replaceChildren(...items.filter(Boolean));
   }
 
   function subtitleText(c) {
