@@ -215,13 +215,13 @@ window.ERCalls = (() => {
       await sendTo(call.peer.id, call.cid, call.id, { t }).catch(() => {});
     }
     if (call.role === 'caller') {
-      const kind = call.video ? 'Video' : 'Audio';
+      const v = !!call.video;
       let text;
       const d = fmt((Date.now() - call.connectedAt) / 1000);
-      if (call.connected) text = T(`📞 ${kind} call · {d}`, { d });
-      else if (reason === 'declined') text = T(`📵 ${kind} call declined`);
-      else if (reason === 'busy') text = T(`📵 ${kind} call busy`);
-      else text = T(`📵 Missed ${kind.toLowerCase()} call`);
+      if (call.connected) text = T(v ? '📞 Video call · {d}' : '📞 Audio call · {d}', { d });
+      else if (reason === 'declined') text = T(v ? '📵 Video call declined' : '📵 Audio call declined');
+      else if (reason === 'busy') text = T(v ? '📵 Video call busy' : '📵 Audio call busy');
+      else text = T(v ? '📵 Missed video call' : '📵 Missed audio call');
       deps.logCall(call.cid, text).catch(() => {});
     }
     cleanup(call);

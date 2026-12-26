@@ -11,9 +11,9 @@
   const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
   // Secret passphrase: 10-64 characters. A 6-digit PIN can be brute-forced offline, so it is not accepted.
   const PIN_RE = /^.{10,64}$/u;
-  const PIN_HELP = 'The secret passphrase must be 10-64 characters (letters, numbers and symbols are fine)';
-  const LOCKED_TEXT = '🔒 This message cannot be opened on this device';
-  const LEGACY_CHAT = 'This chat is from before encryption and cannot be opened. Start a new chat.';
+  const PIN_HELP = T('The secret passphrase must be 10-64 characters (letters, numbers and symbols are fine)');
+  const LOCKED_TEXT = T('🔒 This message cannot be opened on this device');
+  const LEGACY_CHAT = T('This chat is from before encryption and cannot be opened. Start a new chat.');
   const chatKeys = new Map();            // conversationId -> AES chat key (memory only)
   const mediaUrls = new Map();           // storage path -> decrypted blob URL (memory only)
   let myPriv = null;                     // my identity private key (non-extractable)
@@ -89,7 +89,15 @@
     send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
     close: '<path d="M18 6L6 18M6 6l12 12"/>',
-    reply: '<path d="M9 17l-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',
+    reply: '<path d="M9 17l-5-5 5-5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/>',
+    chevron: '<path d="M9 18l6-6-6-6"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+
     eyeoff: '<path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-6 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.1A10.9 10.9 0 0 1 12 5c6 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   };
   function icon(name, size = 20) {
@@ -179,10 +187,10 @@
   // Turns an error from supabase-js into a friendly message.
   function fail(error) {
     const raw = (error && (error.message || error.error_description)) || '';
-    let msg = raw || 'Kichu ekta vul hoyeche';
+    let msg = raw || T('Kichu ekta vul hoyeche');
     if (/Invalid login credentials/i.test(raw)) msg = 'Username ba password bhul';
     else if (/already registered|already exists|Database error saving new user|duplicate key/i.test(raw)) msg = 'Ei username ta already ache, arekta din';
-    else if (/at least 6/i.test(raw)) msg = 'Password kompokhe 6 character hote hobe';
+    else if (/at least 6/i.test(raw)) msg = T('Password kompokhe 6 character hote hobe');
     else if (/Failed to fetch|NetworkError|network/i.test(raw)) msg = 'Internet connection check koro';
     return new Error(msg);
   }
@@ -234,7 +242,7 @@
   async function mediaUrl(path, p) {
     if (mediaUrls.has(path)) return mediaUrls.get(path);
     const res = await fetch(attachUrl(path));
-    if (!res.ok) throw new Error('File download hocche na');
+    if (!res.ok) throw new Error(T('File download hocche na'));
     const plain = await EC.openFile(await res.arrayBuffer(), p.k, p.iv);
     const url = URL.createObjectURL(new Blob([plain], { type: p.m || 'application/octet-stream' }));
     mediaUrls.set(path, url);
@@ -302,11 +310,11 @@
     if (r.type === 'group' && EC.isSealed(r.name)) {
       const gk = await keyFor(r.id, wrappedKey).catch(() => null);
       const opened = gk ? await EC.openJSON(gk, r.name, 'group-name').catch(() => null) : null;
-      title = opened && opened.n ? opened.n : '🔒 Group';
+      title = opened && opened.n ? opened.n : T('🔒 Group');
     }
     if (r.type === 'direct') {
       const o = members.find((m) => m.id !== me);
-      title = o ? o.displayName : 'Unknown user';
+      title = o ? o.displayName : T('Unknown user');
       avatar = o ? o.avatar : null;
       otherUserId = o ? o.id : null;
     }
@@ -340,14 +348,14 @@
     const form = h('form', { class: 'auth-form', autocomplete: 'on' },
       h('div', { class: 'tabs' },
         h('button', { type: 'button', class: 'tab' + (isLogin ? ' active' : ''), onclick: () => renderAuth('login') }, 'Login'),
-        h('button', { type: 'button', class: 'tab' + (!isLogin ? ' active' : ''), onclick: () => renderAuth('register') }, 'Create account')),
-      !isLogin ? labelled('Display name', h('input', { name: 'displayName', placeholder: 'e.g. Rahim Ahmed', maxlength: 40, required: true, autocomplete: 'name' })) : null,
-      labelled('Username', h('input', { name: 'username', placeholder: 'a-z, 0-9, _ (e.g. rahim_01)', maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
-      labelled('Password', h('input', { name: 'password', type: 'password', placeholder: 'At least 6 characters', maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
-      !isLogin ? labelled('Secret passphrase (10+ characters)', h('input', { name: 'pin', type: 'password', placeholder: 'e.g. moto-ride-2026', minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
+        h('button', { type: 'button', class: 'tab' + (!isLogin ? ' active' : ''), onclick: () => renderAuth('register') }, T('Create account'))),
+      !isLogin ? labelled('Display name', h('input', { name: 'displayName', placeholder: T('e.g. Rahim Ahmed'), maxlength: 40, required: true, autocomplete: 'name' })) : null,
+      labelled('Username', h('input', { name: 'username', placeholder: T('a-z, 0-9, _ (e.g. rahim_01)'), maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
+      labelled('Password', h('input', { name: 'password', type: 'password', placeholder: T('At least 6 characters'), maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
+      !isLogin ? labelled(T('Secret passphrase (10+ characters)'), h('input', { name: 'pin', type: 'password', placeholder: T('e.g. moto-ride-2026'), minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
       !isLogin ? h('small', { class: 'muted' }, 'Your messages are encrypted with this passphrase. If you forget it, old messages cannot be opened on a new device. Do not share it; write it down somewhere safe.') : null,
       error ? h('div', { class: 'error' }, error) : null,
-      h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : 'Create account'));
+      h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : T('Create account')));
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -357,13 +365,13 @@
       const displayName = String(data.displayName || '').trim();
       const btn = form.querySelector('button[type=submit]');
       try {
-        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username must be 3-20 characters: a-z, 0-9 and _ only');
-        if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Display name must be 1-40 characters');
-        if (password.length < 6) throw new Error('Password must be at least 6 characters');
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error(T('Username must be 3-20 characters: a-z, 0-9 and _ only'));
+        if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error(T('Display name must be 1-40 characters'));
+        if (password.length < 6) throw new Error(T('Password must be at least 6 characters'));
         const pin = String(data.pin || '');
         if (!isLogin && !PIN_RE.test(pin)) throw new Error(PIN_HELP);
         btn.disabled = true;
-        btn.textContent = 'Please wait...';
+        btn.textContent = T('Please wait...');
         if (isLogin) {
           const { error: err } = await sb.auth.signInWithPassword({ email: emailOf(username), password });
           if (err) throw fail(err);
@@ -374,7 +382,7 @@
             options: { data: { username, display_name: displayName } },
           });
           if (err) throw fail(err);
-          if (!out.session) throw new Error('Account was created but sign-in failed. Please try logging in.');
+          if (!out.session) throw new Error(T('Account was created but sign-in failed. Please try logging in.'));
           await setupKeys(out.session.user.id, pin);
         }
         const { data: { session } } = await sb.auth.getSession();
@@ -388,7 +396,7 @@
       h('div', { class: 'brand-big' },
         logoImg('big'),
         h('h1', {}, 'ER Moto'),
-        h('p', {}, 'Real-time chat with friends and family')),
+        h('p', {}, T('Real-time chat with friends and family'))),
       form));
   }
 
@@ -426,8 +434,8 @@
     if (m.kind === 'image') return '📷 Photo';
     if (m.kind === 'video') return '🎥 Video';
     if (m.kind === 'audio') return '🎤 Voice message';
-    if (m.kind === 'call') return '📞 Call';
-    if (m.kind === 'file') return '📎 ' + (m.fileName || 'File');
+    if (m.kind === 'call') return T('📞 Call');
+    if (m.kind === 'file') return '📎 ' + (m.fileName || T('File'));
     return String(m.body || '').slice(0, 80);
   }
 
@@ -445,7 +453,7 @@
     bar.classList.toggle('hidden', !r);
     bar.replaceChildren(...(r ? [
       h('div', { class: 'reply-text' }, h('b', {}, U(r.n)), h('span', {}, U(r.t))),
-      h('button', { class: 'icon-btn', type: 'button', title: 'Reply bondho koro', onclick: () => { state.replyTo = null; renderReplyBar(); } }, '✕'),
+      h('button', { class: 'icon-btn', type: 'button', title: T('Reply bondho koro'), onclick: () => { state.replyTo = null; renderReplyBar(); } }, '✕'),
     ] : []));
   }
 
@@ -465,7 +473,7 @@
   function tickNode(m) {
     const t = Date.parse(m.createdAt);
     const seen = [...state.reads.entries()].some(([uid, ts]) => uid !== state.me.id && ts >= t);
-    return h('span', { class: 'ticks' + (seen ? ' seen' : ''), title: seen ? 'Dekha hoyeche' : 'Pathano hoyeche' }, seen ? '✓✓' : '✓');
+    return h('span', { class: 'ticks' + (seen ? ' seen' : ''), title: seen ? T('Dekha hoyeche') : T('Pathano hoyeche') }, seen ? '✓✓' : '✓');
   }
 
   /* ----- passphrase change, recovery key, block ----- */
@@ -474,7 +482,7 @@
   async function changePassphrase(oldPass, newPass) {
     const me = state.me.id;
     const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', me).maybeSingle();
-    if (error || !row) throw new Error('Key paoa jay ni');
+    if (error || !row) throw new Error(T('Key paoa jay ni'));
     const pk = await EC.unwrapPkcs8(oldPass, row.enc_privkey, row.pin_salt);
     const w = await EC.wrapPkcs8(newPass, pk);
     pk.fill(0);
@@ -485,7 +493,7 @@
   async function makeRecoveryKey(pass) {
     const me = state.me.id;
     const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', me).maybeSingle();
-    if (error || !row) throw new Error('Key paoa jay ni');
+    if (error || !row) throw new Error(T('Key paoa jay ni'));
     const pk = await EC.unwrapPkcs8(pass, row.enc_privkey, row.pin_salt);
     const phrase = EC.newRecoveryPhrase();
     const w = await EC.wrapPkcs8(normPhrase(phrase), pk);
@@ -500,9 +508,9 @@
     return new Promise((resolve) => {
       const input = h('input', { name: 'recovery', autocomplete: 'off', autocapitalize: 'none', placeholder: 'abcdef-ghjkmn-...' });
       const form = h('form', { class: 'auth-form' },
-        h('h2', {}, 'Recovery key diye kholo'),
-        h('p', { class: 'muted' }, 'Jeta kagoje likhe rakhechile, seta dao. Passphrase er bodole eta diye account kholo.'),
-        labelled('Recovery key', input),
+        h('h2', {}, T('Recovery key diye kholo')),
+        h('p', { class: 'muted' }, T('Jeta kagoje likhe rakhechile, seta dao. Passphrase er bodole eta diye account kholo.')),
+        labelled(T('Recovery key'), input),
         error ? h('div', { class: 'error' }, error) : null,
         h('button', { class: 'btn primary wide', type: 'submit' }, 'Unlock'),
         h('button', {
@@ -523,14 +531,14 @@
 
   // Restores the identity with the recovery key, then asks for a new passphrase.
   async function recoverIdentity(uid, row) {
-    if (!row.rec_enc) throw new Error('Ei account e recovery key set kora nei. Passphrase diye login koro.');
+    if (!row.rec_enc) throw new Error(T('Ei account e recovery key set kora nei. Passphrase diye login koro.'));
     let phrase = await askRecovery();
     let pk = null;
     for (;;) {
       try { pk = await EC.unwrapPkcs8(normPhrase(phrase), row.rec_enc, row.rec_salt); break; }
-      catch { phrase = await askRecovery('Recovery key bhul. Abar chesta koro.'); }
+      catch { phrase = await askRecovery(T('Recovery key bhul. Abar chesta koro.')); }
     }
-    const pin = await askPin('setup', 'Notun passphrase set koro');
+    const pin = await askPin('setup', T('Notun passphrase set koro'));
     const w = await EC.wrapPkcs8(pin, pk);
     const { error } = await sb.from('user_keys').update({ enc_privkey: w.enc, pin_salt: w.salt }).eq('user_id', uid);
     if (error) throw fail(error);
@@ -540,57 +548,57 @@
   }
 
   function openSecurityModal() {
-    const oldIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: 'Ekhon passphrase' });
+    const oldIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: T('Ekhon passphrase') });
     const newIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: 'Notun passphrase (10+ character)' });
-    const newIn2 = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: 'Notun passphrase abar' });
+    const newIn2 = h('input', { type: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: T('Notun passphrase abar') });
     const recIn = h('input', { type: 'password', maxlength: 64, autocomplete: 'current-password', placeholder: 'Passphrase' });
 
     const saveNew = async () => {
       try {
         if (!PIN_RE.test(newIn.value)) throw new Error(PIN_HELP);
-        if (newIn.value !== newIn2.value) throw new Error('Duita passphrase mille na');
+        if (newIn.value !== newIn2.value) throw new Error(T('Duita passphrase mille na'));
         await changePassphrase(oldIn.value, newIn.value);
         closeModal();
-        toast('Passphrase change hoyeche ✔');
+        toast(T('Passphrase change hoyeche ✔'));
       } catch (e) { toast(e.message); }
     };
 
     const makeRec = async () => {
       try {
         const phrase = await makeRecoveryKey(recIn.value);
-        openModal('Recovery key', [
-          h('p', {}, 'Ei key ta kagoje likhe rakho. Passphrase bhule gele ei key diye account kholbe. Kauke dibe na.'),
+        openModal(T('Recovery key'), [
+          h('p', {}, T('Ei key ta kagoje likhe rakho. Passphrase bhule gele ei key diye account kholbe. Kauke dibe na.')),
           h('div', { class: 'recovery-code' }, phrase),
-        ], [h('button', { class: 'btn primary', onclick: () => { closeModal(); toast('Recovery key save hoyeche'); } }, 'Ami likhe rakhlam')]);
+        ], [h('button', { class: 'btn primary', onclick: () => { closeModal(); toast(T('Recovery key save hoyeche')); } }, T('Ami likhe rakhlam'))]);
       } catch (e) { toast(e.message); }
     };
 
     const blockedRows = [...state.blocked].map((id) => h('div', { class: 'member-row' },
-      h('div', {}, h('b', {}, U((state.profiles.get(id) || {}).displayName || 'User'))),
-      h('button', { class: 'btn ghost', onclick: () => unblockUser(id) }, 'Unblock')));
+      h('div', {}, h('b', {}, U((state.profiles.get(id) || {}).displayName || T('User')))),
+      h('button', { class: 'btn ghost', onclick: () => unblockUser(id) }, T('Unblock'))));
 
-    openModal('Security', [
-      h('h3', {}, 'Passphrase change'),
-      labelled('Ekhon passphrase', oldIn),
+    openModal(T('Security'), [
+      h('h3', {}, T('Passphrase change')),
+      labelled(T('Ekhon passphrase'), oldIn),
       labelled('Notun passphrase', newIn),
-      labelled('Notun passphrase abar', newIn2),
-      h('button', { class: 'btn primary wide', onclick: saveNew }, 'Passphrase change koro'),
-      h('h3', {}, 'Recovery key'),
-      h('p', { class: 'muted' }, 'Passphrase bhule gele ei key diye account kholte parbe.'),
-      labelled('Passphrase (confirm)', recIn),
-      h('button', { class: 'btn wide', onclick: makeRec }, 'Recovery key toiri / notun koro'),
-      h('h3', {}, 'Blocked users'),
-      ...(blockedRows.length ? blockedRows : [h('div', { class: 'muted' }, 'Kauke block kora nai')]),
+      labelled(T('Notun passphrase abar'), newIn2),
+      h('button', { class: 'btn primary wide', onclick: saveNew }, T('Passphrase change koro')),
+      h('h3', {}, T('Recovery key')),
+      h('p', { class: 'muted' }, T('Passphrase bhule gele ei key diye account kholte parbe.')),
+      labelled(T('Passphrase (confirm)'), recIn),
+      h('button', { class: 'btn wide', onclick: makeRec }, T('Recovery key toiri / notun koro')),
+      h('h3', {}, T('Blocked users')),
+      ...(blockedRows.length ? blockedRows : [h('div', { class: 'muted' }, T('Kauke block kora nai'))]),
     ], []);
   }
 
   async function blockUser(id) {
-    if (!confirm('Ei user ke block korbe? Tar sathe notun message hobe na.')) return;
+    if (!confirm(T('Ei user ke block korbe? Tar sathe notun message hobe na.'))) return;
     const { error } = await sb.from('blocks').insert({ blocker: state.me.id, blocked: id });
     if (error) return toast(fail(error).message);
     state.blocked.add(id);
     closeModal();
-    toast('Block kora hoyeche');
+    toast(T('Block kora hoyeche'));
   }
 
   async function unblockUser(id) {
@@ -598,7 +606,7 @@
     if (error) return toast(fail(error).message);
     state.blocked.delete(id);
     openSecurityModal();
-    toast('Unblock kora hoyeche');
+    toast(T('Unblock kora hoyeche'));
   }
 
   /* ----- identity keys (PIN) ----- */
@@ -626,7 +634,7 @@
         labelled(setup ? 'Notun passphrase (10+ character)' : 'Passphrase', input),
         error ? h('div', { class: 'error' }, error) : null,
         h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
-        !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, 'Recovery key diye kholo') : null,
+        !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, T('Recovery key diye kholo')) : null,
         h('button', {
           class: 'btn ghost wide', type: 'button',
           onclick: async () => {
@@ -662,7 +670,7 @@
             id = await EC.restoreIdentity(pin, row.enc_privkey, row.pin_salt);
             break;
           } catch {
-            pin = await askPin('restore', 'Passphrase bhul. Abar chesta koro.');
+            pin = await askPin('restore', T('Passphrase bhul. Abar chesta koro.'));
           }
         }
         await EC.local.set('identity', uid, id);
@@ -734,11 +742,11 @@
   function notifButton() {
     const granted = notifSupported() && Notification.permission === 'granted';
     return h('button', {
-      class: 'icon-btn', title: granted ? 'Notification on ache' : 'Notification chalu koro',
+      class: 'icon-btn', title: granted ? T('Notification on ache') : T('Notification chalu koro'),
       onclick: async () => {
-        if (!notifSupported()) return toast('Ei browser e notification support nai');
+        if (!notifSupported()) return toast(T('Ei browser e notification support nai'));
         if (Notification.permission === 'default') await Notification.requestPermission();
-        toast(Notification.permission === 'granted' ? 'Notification on ache ✔' : 'Browser settings theke notification allow koro');
+        toast(Notification.permission === 'granted' ? T('Notification on ache ✔') : T('Browser settings theke notification allow koro'));
         refreshSide();
       },
     }, granted ? '🔔' : '🔕');
@@ -751,12 +759,13 @@
       h('div', { class: 'brand-top' }, h('b', {}, T('Messages'))),
       h('div', { class: 'side-actions' },
         notifButton(),
-        h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '＋'),
-        h('button', { class: 'me-btn-round', title: 'Amar profile', onclick: openProfileModal },
+        h('button', { class: 'icon-btn', title: 'App settings', 'aria-label': 'App settings', onclick: openSettingsModal }, icon('settings', 20)),
+        h('button', { class: 'icon-btn', title: T('Group toiri koro'), onclick: openGroupModal }, '＋'),
+        h('button', { class: 'me-btn-round', title: T('Amar profile'), onclick: openProfileModal },
           avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 36)))));
     const side = $('#sidebar');
     if (side && !side.querySelector('.fab-new')) {
-      side.append(h('button', { class: 'fab-new', title: 'Notun chat / group', onclick: openGroupModal }, '✎'));
+      side.append(h('button', { class: 'fab-new', title: T('Notun chat / group'), onclick: openGroupModal }, '✎'));
     }
     if (side && !side.querySelector('.bottom-nav')) {
       side.append(h('nav', { class: 'bottom-nav' },
@@ -944,12 +953,12 @@
         logoImg('big'),
         h('h2', {}, T('Welcome, '), U(state.me.displayName), '!'),
         h('p', {}, 'Kono chat select koro, othoba search kore notun bondhu khuje message pathao.'),
-        h('button', { class: 'btn primary', onclick: openGroupModal }, 'Group toiri koro')));
+        h('button', { class: 'btn primary', onclick: openGroupModal }, T('Group toiri koro'))));
       return;
     }
 
     const ta = h('textarea', {
-      rows: 1, placeholder: 'Message likho...', maxlength: 4000,
+      rows: 1, placeholder: T('Message likho...'), maxlength: 4000,
       oninput: (e) => { autoGrow(e.target); typingPing(); },
       onkeydown: onComposerKey,
     });
@@ -965,11 +974,11 @@
     list.addEventListener('scroll', () => { if (list.scrollTop < 80) loadOlder(); });
 
     const attachItems = [
-      { label: 'Photo', icon: 'image', tone: 'violet', run: () => fileInput.click() },
-      { label: 'Video', icon: 'video', tone: 'pink', run: () => videoInput.click() },
-      { label: 'Audio', icon: 'music', tone: 'sky', run: () => audioInput.click() },
-      { label: 'Voice', icon: 'mic', tone: 'mint', run: () => startRecording(c.id) },
-      { label: 'Document', icon: 'file', tone: 'amber', run: () => docInput.click() },
+      { label: T('Photo'), icon: 'image', tone: 'violet', run: () => fileInput.click() },
+      { label: T('Video'), icon: 'video', tone: 'pink', run: () => videoInput.click() },
+      { label: T('Audio'), icon: 'music', tone: 'sky', run: () => audioInput.click() },
+      { label: T('Voice'), icon: 'mic', tone: 'mint', run: () => startRecording(c.id) },
+      { label: T('Document'), icon: 'file', tone: 'amber', run: () => docInput.click() },
     ];
     const attachSheet = h('div', { id: 'attach-sheet', class: 'attach-sheet hidden' },
       attachItems.map((it) => h('button', {
@@ -986,12 +995,12 @@
       },
     },
       attachSheet,
-      h('button', { type: 'button', id: 'plus-btn', class: 'plus', title: 'Attach', 'aria-label': 'Attach', onclick: (e) => { e.stopPropagation(); toggleAttach(); } }, icon('plus', 24)),
+      h('button', { type: 'button', id: 'plus-btn', class: 'plus', title: T('Attach'), 'aria-label': T('Attach'), onclick: (e) => { e.stopPropagation(); toggleAttach(); } }, icon('plus', 24)),
       h('button', { type: 'button', class: 'tool emoji-btn', title: 'Emoji', 'aria-label': 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, icon('smile', 22)),
       ta,
       h('div', { class: 'rec-info' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00')),
-      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel recording', 'aria-label': 'Cancel', onclick: () => stopRecording(false) }, icon('close', 20)),
-      h('button', { class: 'btn primary send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, icon('send', 21)),
+      h('button', { type: 'button', class: 'tool cancel', title: T('Cancel recording'), 'aria-label': 'Cancel', onclick: () => stopRecording(false) }, icon('close', 20)),
+      h('button', { class: 'btn primary send', type: 'submit', title: T('Send'), 'aria-label': T('Send') }, icon('send', 21)),
       fileInput,
       videoInput,
       audioInput,
@@ -1024,7 +1033,7 @@
       }, h('b', {}, U(c.title)), h('small', { id: 'chat-sub' }, subtitleText(c))),
       c.type === 'direct' ? h('button', { class: 'icon-btn head-call', title: 'Audio call', 'aria-label': 'Audio call', onclick: () => window.ERCalls.start(c, false) }, icon('phone', 20)) : null,
       c.type === 'direct' ? h('button', { class: 'icon-btn head-call', title: 'Video call', 'aria-label': 'Video call', onclick: () => window.ERCalls.start(c, true) }, icon('video', 21)) : null,
-      c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Delete this group from this device', 'aria-label': 'Delete group', onclick: () => deleteChat(c.id) }, icon('trash', 20)) : null,
+      c.type === 'group' ? h('button', { class: 'icon-btn', title: T('Delete this group from this device'), 'aria-label': T('Delete group'), onclick: () => deleteChat(c.id) }, icon('trash', 20)) : null,
     ];
     head.replaceChildren(...items.filter(Boolean));
   }
@@ -1052,7 +1061,7 @@
     if (!list || !c) return;
     const isGroup = c.type === 'group';
     const nodes = [];
-    if (state.hasMore) nodes.push(h('button', { class: 'load-more', onclick: () => loadOlder() }, 'Aro purono message dekho'));
+    if (state.hasMore) nodes.push(h('button', { class: 'load-more', onclick: () => loadOlder() }, T('Aro purono message dekho')));
     let prev = null;
     for (const m of state.messages) {
       if (state.hidden.has(m.id)) continue;
@@ -1069,20 +1078,20 @@
   function contentNode(m) {
     if (m.deleted) return h('div', { class: 'text' }, T('Ei message ta delete kora hoyeche'));
     if (m.kind === 'file') {
-      const name = m.fileName || 'File';
+      const name = m.fileName || T('File');
       return h('div', { class: 'file-wrap' },
         h('div', { class: 'file-card' },
           h('div', { class: 'file-ic' }, '📄'),
           h('div', { class: 'file-meta' }, h('b', {}, U(name)), h('small', {}, fmtBytes(m.fileSize))),
           m.attachment
-            ? h('a', { class: 'file-dl', href: m.attachment, download: name, target: '_blank', rel: 'noopener', title: 'Download' }, '↓')
+            ? h('a', { class: 'file-dl', href: m.attachment, download: name, target: '_blank', rel: 'noopener', title: T('Download') }, '↓')
             : h('span', { class: 'file-dl muted' }, '…')),
         m.body ? h('div', { class: 'text' }, U(m.body)) : null);
     }
     if (m.kind === 'image') {
       return h('div', { class: 'media' },
         h('a', { href: m.attachment, target: '_blank', rel: 'noopener' },
-          h('img', { src: m.attachment, alt: 'Photo', loading: 'lazy' })),
+          h('img', { src: m.attachment, alt: T('Photo'), loading: 'lazy' })),
         m.body ? h('div', { class: 'text' }, U(m.body)) : null);
     }
     if (m.kind === 'video') {
@@ -1110,7 +1119,7 @@
   async function loadVideo(m) {
     if (!m.pendingMedia) return;
     try {
-      toast('Video load hocche...');
+      toast(T('Video load hocche...'));
       m.attachment = await mediaUrl(m.pendingMedia.path, m.pendingMedia.p);
       m.pendingMedia = null;
       renderMessageList();
@@ -1132,8 +1141,8 @@
         h('div', { class: 'meta' },
           h('span', { class: 'time' }, fmtTime(m.createdAt)),
           mine && !m.deleted ? tickNode(m) : null,
-          !m.deleted ? h('button', { class: 'act', title: 'Reply', 'aria-label': 'Reply', onclick: () => setReply(m) }, icon('reply', 15)) : null,
-          !m.deleted ? h('button', { class: 'act', title: 'Hide for me', 'aria-label': 'Hide for me', onclick: () => hideMessage(m.id) }, icon('eyeoff', 15)) : null,
+          !m.deleted ? h('button', { class: 'act', title: T('Reply'), 'aria-label': T('Reply'), onclick: () => setReply(m) }, icon('reply', 15)) : null,
+          !m.deleted ? h('button', { class: 'act', title: T('Hide for me'), 'aria-label': T('Hide for me'), onclick: () => hideMessage(m.id) }, icon('eyeoff', 15)) : null,
           mine && !m.deleted ? h('button', { class: 'act del', title: 'Delete', 'aria-label': 'Delete', onclick: () => deleteMessage(m.id) }, icon('trash', 15)) : null)));
   }
 
@@ -1253,7 +1262,7 @@
       .single();
     if (error) {
       if (path) sb.storage.from(BUCKET).remove([path]).catch(() => {});
-      throw /row-level/i.test(error.message || '') ? new Error('Ei chat e message pathano jacche na') : fail(error);
+      throw /row-level/i.test(error.message || '') ? new Error(T('Ei chat e message pathano jacche na')) : fail(error);
     }
     if (reply) { state.replyTo = null; renderReplyBar(); }
     return decodeMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar }, key);
@@ -1268,7 +1277,7 @@
       chatKeys.delete(cid);
       state.convos = state.convos.filter((x) => x.id !== cid);
       closeChat();
-      toast('Group delete hoyeche');
+      toast(T('Group delete hoyeche'));
     }, (e) => toast(e.message));
   }
 
@@ -1305,14 +1314,14 @@
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    if (!f.type.startsWith('image/')) return toast('Shudhu image pathano jay');
+    if (!f.type.startsWith('image/')) return toast(T('Shudhu image pathano jay'));
     const cid = state.activeId;
     const ta = $('#composer textarea');
     const caption = (ta && ta.value.trim()) || '';
     try {
-      toast('Photo pathano hocche...');
+      toast(T('Photo pathano hocche...'));
       const blob = await compressImage(f, 1600);
-      if (blob.size > IMAGE_MAX_BYTES) throw new Error('Image khub boro');
+      if (blob.size > IMAGE_MAX_BYTES) throw new Error(T('Image khub boro'));
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const m = await sendPayload(cid, { kind: 'image', body: caption, media: bytes, mime: 'image/jpeg' });
       if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
@@ -1359,13 +1368,13 @@
     e.target.value = '';
     if (!f) return;
     const max = kind === 'audio' ? AUDIO_MAX_BYTES : VIDEO_MAX_BYTES;
-    if (f.size > max) return toast(kind === 'audio' ? 'Audio 10MB er beshi hole na' : 'File 25MB er beshi hole na');
-    if (kind === 'audio' && !f.type.startsWith('audio/')) return toast('Shudhu audio file pathano jay');
+    if (f.size > max) return toast(kind === 'audio' ? T('Audio 10MB er beshi hole na') : T('File 25MB er beshi hole na'));
+    if (kind === 'audio' && !f.type.startsWith('audio/')) return toast(T('Shudhu audio file pathano jay'));
     const cid = state.activeId;
     const ta = $('#composer textarea');
     const caption = (ta && ta.value.trim()) || '';
     try {
-      toast('Encrypt kore pathano hocche...');
+      toast(T('Encrypt kore pathano hocche...'));
       const bytes = new Uint8Array(await f.arrayBuffer());
       const m = await sendPayload(cid, {
         kind, body: caption, media: bytes, mime: f.type || 'application/octet-stream', name: f.name,
@@ -1379,7 +1388,7 @@
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    if (!f.type.startsWith('video/')) return toast('Shudhu video pathano jay');
+    if (!f.type.startsWith('video/')) return toast(T('Shudhu video pathano jay'));
     if (f.size > VIDEO_MAX_BYTES) return toast('Video 25MB er beshi hole na. Chhoto video pathao.');
     const cid = state.activeId;
     const ta = $('#composer textarea');
@@ -1404,7 +1413,7 @@
 
   async function startRecording(cid) {
     if (state.rec) return;
-    if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Ei browser e voice record support nai');
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast(T('Ei browser e voice record support nai'));
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1428,7 +1437,7 @@
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       if (blob.size > AUDIO_MAX_BYTES) return toast('Voice 10MB er beshi hobe na');
       try {
-        toast('Voice pathano hocche...');
+        toast(T('Voice pathano hocche...'));
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const m = await sendPayload(r.cid, { kind: 'audio', media: bytes, mime: blob.type || 'audio/webm', duration: dur });
         onNewMessage(m);
@@ -1479,7 +1488,7 @@
     if (m.kind === 'image') body = '📷 Photo';
     else if (m.kind === 'audio') body = '🎤 Voice message';
     else if (m.kind === 'video') body = '🎥 Video';
-    else if (m.kind === 'file') body = '📎 ' + (m.fileName || 'File');
+    else if (m.kind === 'file') body = '📎 ' + (m.fileName || T('File'));
     else body = (c && c.type === 'group' ? m.senderName + ': ' : '') + (m.body || '');
     try {
       const n = new Notification(title, { body, icon: '/logo.svg', tag: 'ermoto-' + m.conversationId });
@@ -1516,7 +1525,7 @@
   }
 
   async function deleteMessage(id) {
-    if (!confirm('Ei message ta delete korbe?')) return;
+    if (!confirm(T('Ei message ta delete korbe?'))) return;
     const { data, error } = await sb.rpc('delete_message', { mid: id });
     if (error) return toast(fail(error).message);
     if (data) await removeObject(data);
@@ -1530,7 +1539,7 @@
       if (!error) return true;
       await new Promise((r) => setTimeout(r, 800 * (i + 1)));
     }
-    toast('File server theke mucha jay ni. Abar chesta koro.');
+    toast(T('File server theke mucha jay ni. Abar chesta koro.'));
     return false;
   }
 
@@ -1659,7 +1668,7 @@
       class: 'modal-bg',
       onclick: (e) => { if (e.target === e.currentTarget) closeModal(); },
     }, h('div', { class: 'modal', role: 'dialog' },
-      h('div', { class: 'modal-head' }, h('b', {}, title), h('button', { class: 'icon-btn', onclick: closeModal, title: 'Bondho koro' }, '✕')),
+      h('div', { class: 'modal-head' }, h('b', {}, T(title)), h('button', { class: 'icon-btn', onclick: closeModal, title: T('Close') }, '✕')),
       h('div', { class: 'modal-body' }, bodyNodes),
       footNodes ? h('div', { class: 'modal-foot' }, footNodes) : null)));
   }
@@ -1672,7 +1681,7 @@
   // Image helpers: return a Blob (JPEG)
   function loadImage(file) {
     return new Promise((resolve, reject) => {
-      if (!file.type.startsWith('image/')) return reject(new Error('Shudhu image file select koro'));
+      if (!file.type.startsWith('image/')) return reject(new Error(T('Shudhu image file select koro')));
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
@@ -1710,13 +1719,13 @@
     const me = state.me;
     let avatarBlob; // undefined = unchanged, null = remove, Blob = new photo
 
-    const nameInput = h('input', { value: me.displayName, maxlength: 40, required: true });
-    const bioInput = h('textarea', { rows: 3, maxlength: 160, placeholder: 'Nijer somporke kichu likho...' });
+    const nameInput = h('input', { value: me.displayName, maxlength: 40, required: true, placeholder: T('e.g. Rahim Ahmed') });
+    const bioInput = h('textarea', { rows: 3, maxlength: 160, placeholder: T('Nijer somporke kichu likho...') });
     bioInput.value = me.bio || '';
-    const preview = h('div', {});
+    const preview = h('div', { class: 'pf-avatar' });
     const drawPreview = () => {
       let src = avatarBlob === undefined ? me.avatar : (avatarBlob ? URL.createObjectURL(avatarBlob) : null);
-      preview.replaceChildren(avatarEl({ name: nameInput.value || me.displayName, avatar: src, seed: me.id }, 110));
+      preview.replaceChildren(avatarEl({ name: nameInput.value || me.displayName, avatar: src, seed: me.id }, 104));
     };
     const fileInput = h('input', {
       type: 'file', accept: 'image/*', class: 'hidden',
@@ -1730,7 +1739,7 @@
 
     const save = async () => {
       const displayName = nameInput.value.trim();
-      if (!displayName || displayName.length > 40) return toast('Naam 1-40 character hote hobe');
+      if (!displayName || displayName.length > 40) return toast('Display name must be 1-40 characters');
       const payload = { display_name: displayName, bio: bioInput.value.trim() };
       try {
         if (avatarBlob !== undefined) {
@@ -1744,28 +1753,286 @@
         refreshSide();
         await refreshConvos();
         renderHeader();
-        toast('Profile update hoyeche ✔');
+        toast('Profile updated ✔');
       } catch (e) { toast(e.message); }
     };
 
-    openModal('Amar Profile', [
-      h('div', { class: 'profile-top' },
+    openModal('My profile', [
+      h('div', { class: 'pf-hero' },
         preview,
-        h('div', { class: 'avatar-actions' },
-          h('button', { type: 'button', class: 'btn', onclick: () => fileInput.click() }, 'Photo change'),
-          h('button', { type: 'button', class: 'btn ghost', onclick: () => { avatarBlob = null; drawPreview(); } }, 'Photo remove'),
-          fileInput)),
-      labelled('Display name', nameInput),
-      labelled('Bio', bioInput),
-      h('div', { class: 'muted' }, 'Username: @' + me.username + ' (ei ta change kora jay na)'),
-      h('button', { type: 'button', class: 'btn wide', onclick: () => openSecurityModal() }, 'Security: passphrase, recovery key, block'),
-      h('button', { type: 'button', class: 'btn wide danger', onclick: () => deleteOwnAccount() }, 'Delete my account'),
+        h('div', { class: 'pf-hero-actions' },
+          h('button', { type: 'button', class: 'pill', onclick: () => fileInput.click() }, icon('camera', 16), h('span', {}, T('Change photo'))),
+          h('button', { type: 'button', class: 'pill ghost', onclick: () => { avatarBlob = null; drawPreview(); } }, icon('trash', 16), h('span', {}, T('Remove photo'))),
+          fileInput),
+        h('div', { class: 'pf-name' }, h('b', {}, U(me.displayName)), h('small', {}, '@' + me.username))),
+      h('div', { class: 'set-title' }, T('Profile')),
+      h('div', { class: 'set-card pad' },
+        labelled('Display name', nameInput),
+        labelled('Bio', bioInput),
+        h('small', { class: 'muted set-hint' }, icon('lock', 13), h('span', {}, '@' + me.username + ' · ' + T('Username cannot be changed')))),
+      h('div', { class: 'set-title' }, T('Account')),
+      h('div', { class: 'set-card' },
+        settingRow('shield', 'Security', 'Passphrase, recovery key, blocked users', () => openSecurityModal()),
+        settingRow('settings', 'App settings', 'Notifications, language, ER Lock', () => openSettingsModal()),
+        settingRow('trash', 'Delete my account', '', () => deleteOwnAccount(), 'danger')),
     ], [
-      h('button', { class: 'btn ghost', onclick: () => { closeModal(); logout(); } }, 'Logout'),
-      h('button', { class: 'btn primary', onclick: save }, 'Save'),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); logout(); } }, icon('logout', 16), h('span', {}, T('Logout'))),
+      h('button', { class: 'btn primary', onclick: save }, T('Save')),
     ]);
     drawPreview();
   }
+
+  // One tappable row inside a settings card.
+  function settingRow(ic, label, sub, onclick, cls = '') {
+    return h('button', { type: 'button', class: 'set-row' + (cls ? ' ' + cls : ''), onclick },
+      h('span', { class: 'set-ic' }, icon(ic, 18)),
+      h('span', { class: 'set-txt' }, h('b', {}, T(label)), sub ? h('small', {}, T(sub)) : null),
+      h('span', { class: 'set-chev' }, icon('chevron', 18)));
+  }
+
+  // Read-only or toggle-like row (value shown on the right).
+  function infoRow(ic, label, value) {
+    return h('div', { class: 'set-row static' },
+      h('span', { class: 'set-ic' }, icon(ic, 18)),
+      h('span', { class: 'set-txt' }, h('b', {}, T(label))),
+      h('span', { class: 'set-val' }, value));
+  }
+
+  function openSettingsModal() {
+    const granted = notifSupported() && Notification.permission === 'granted';
+    const cfg = getLockCfg();
+    const lockRow = cfg
+      ? settingRow('lock', 'ER Lock', cfg.mode === 'pin' ? 'PIN lock is on' : 'Password lock is on', () => lockNow())
+      : settingRow('lock', 'ER Lock', 'Lock the app with a PIN or password', () => openLockSetup(false));
+    const body = [
+      h('div', { class: 'set-title' }, T('General')),
+      h('div', { class: 'set-card' },
+        settingRow('bell', 'Notifications', granted ? 'On' : 'Off', async () => {
+          if (!notifSupported()) return toast('Notifications are not supported in this browser');
+          if (Notification.permission === 'default') await Notification.requestPermission();
+          toast(Notification.permission === 'granted' ? 'Notifications are on ✔' : 'Notifications are blocked. Allow them in browser settings.');
+          refreshSide();
+          openSettingsModal();
+        }),
+        infoRow('globe', 'Language', T('Follows your phone language') + ' · ' + (window.ERi18n && window.ERi18n.lang === 'bn' ? T('Bangla') : T('English')))),
+      h('div', { class: 'set-title' }, 'ER Lock'),
+      h('div', { class: 'set-card' },
+        lockRow,
+        cfg ? h('div', { class: 'set-row static' },
+          h('span', { class: 'set-ic' }, icon('settings', 18)),
+          h('span', { class: 'set-txt' }, h('b', {}, T('Auto-lock'))),
+          h('select', {
+            class: 'set-select',
+            onchange: (e) => { saveLockCfg({ ...getLockCfg(), timeout: Number(e.target.value) }); toast('ER Lock updated'); },
+          }, [[0, 'Immediately'], [60000, 'After 1 minute'], [300000, 'After 5 minutes'], [900000, 'After 15 minutes']]
+            .map(([v, l]) => h('option', { value: v, selected: cfg.timeout === v }, T(l))))) : null,
+        cfg ? settingRow('settings', 'Change PIN or password', '', () => openLockSetup(true)) : null,
+        cfg ? settingRow('trash', 'Turn off ER Lock', '', () => turnOffLock(), 'danger') : null),
+      h('div', { class: 'set-title' }, T('Account')),
+      h('div', { class: 'set-card' },
+        settingRow('shield', 'Security', 'Passphrase, recovery key, blocked users', () => openSecurityModal())),
+    ];
+    openModal('Settings', body.filter(Boolean), [
+      h('button', { class: 'btn ghost', onclick: () => openProfileModal() }, T('Back')),
+    ]);
+  }
+
+  /* ================= ER Lock (app lock on this device) =================
+     A local PIN or password gate. The PIN/password is never stored: only a
+     PBKDF2-SHA-256 hash with a random salt is kept in localStorage. */
+  const LOCK_KEY = 'ermoto_lock';
+  const LOCK_FAIL_KEY = 'ermoto_lock_fail';
+  const LOCK_BG_KEY = 'ermoto_lock_bg';
+  const LOCK_ITER = 150000;
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+  function getLockCfg() {
+    try { return JSON.parse(localStorage.getItem(LOCK_KEY) || 'null'); } catch { return null; }
+  }
+  function saveLockCfg(cfg) { localStorage.setItem(LOCK_KEY, JSON.stringify(cfg)); }
+
+  async function hashSecret(secret, saltB64, iter) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: unb64(saltB64), iterations: iter, hash: 'SHA-256' }, key, 256);
+    return b64(bits);
+  }
+
+  async function makeLockCfg(mode, secret, timeout) {
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    return { v: 1, mode, len: secret.length, salt, iter: LOCK_ITER, hash: await hashSecret(secret, salt, LOCK_ITER), timeout };
+  }
+
+  async function checkSecret(cfg, secret) {
+    return (await hashSecret(secret, cfg.salt, cfg.iter)) === cfg.hash;
+  }
+
+  function openLockSetup(existing) {
+    const cfg = getLockCfg();
+    let mode = existing && cfg ? cfg.mode : 'pin';
+    const curIn = h('input', { type: 'password', autocomplete: 'off', inputmode: 'numeric' });
+    const newIn = h('input', { type: 'password', autocomplete: 'new-password' });
+    const newIn2 = h('input', { type: 'password', autocomplete: 'new-password' });
+    const modeBtns = { pin: null, password: null };
+    const hint = h('small', { class: 'muted' });
+    const applyMode = () => {
+      const pin = mode === 'pin';
+      [newIn, newIn2, curIn].forEach((el) => {
+        el.inputMode = pin ? 'numeric' : 'text';
+        el.maxLength = pin ? 6 : 64;
+      });
+      hint.textContent = pin ? T('PIN must be 4 to 6 digits') : T('Password must be 6 to 64 characters');
+      Object.entries(modeBtns).forEach(([k, b]) => b && b.classList.toggle('on', k === mode));
+    };
+    const pick = (m) => { mode = m; applyMode(); };
+    modeBtns.pin = h('button', { type: 'button', class: 'seg', onclick: () => pick('pin') }, T('PIN (4-6 digits)'));
+    modeBtns.password = h('button', { type: 'button', class: 'seg', onclick: () => pick('password') }, T('Password (6+ characters)'));
+    applyMode();
+
+    const save = async () => {
+      try {
+        const pin = mode === 'pin';
+        const v = newIn.value;
+        if (pin ? !/^\d{4,6}$/.test(v) : v.length < 6 || v.length > 64) throw new Error(pin ? 'PIN must be 4 to 6 digits' : 'Password must be 6 to 64 characters');
+        if (v !== newIn2.value) throw new Error(pin ? 'PIN and confirm PIN do not match' : 'Passwords do not match');
+        if (cfg && existing && !(await checkSecret(cfg, curIn.value))) throw new Error('Current PIN or password is wrong');
+        const timeout = cfg ? cfg.timeout : 60000;
+        saveLockCfg(await makeLockCfg(mode, v, timeout));
+        localStorage.removeItem(LOCK_FAIL_KEY);
+        closeModal();
+        toast(existing ? 'ER Lock updated' : 'ER Lock is now on');
+        openSettingsModal();
+      } catch (e) { toast(e.message); }
+    };
+
+    const fields = [];
+    if (existing && cfg) fields.push(labelled(cfg.mode === 'pin' ? 'Current PIN' : 'Current password', curIn));
+    fields.push(labelled('New PIN', newIn), labelled('Confirm PIN', newIn2));
+    // the labels follow the chosen type; both are updated by applyMode
+    const labelEls = fields.map((f) => f.querySelector('span'));
+    const refreshLabels = () => {
+      const p = mode === 'pin';
+      if (existing && cfg) labelEls[0].textContent = T(p ? 'Current PIN' : 'Current password');
+      labelEls[existing && cfg ? 1 : 0].textContent = T(p ? 'New PIN' : 'New password');
+      labelEls[existing && cfg ? 2 : 1].textContent = T(p ? 'Confirm PIN' : 'Confirm password');
+    };
+    const origPick = pick;
+    modeBtns.pin.onclick = () => { origPick('pin'); refreshLabels(); };
+    modeBtns.password.onclick = () => { origPick('password'); refreshLabels(); };
+    refreshLabels();
+
+    openModal(existing ? 'Change PIN or password' : 'Set up ER Lock', [
+      h('div', { class: 'set-title' }, T('Lock type')),
+      h('div', { class: 'seg-row' }, modeBtns.pin, modeBtns.password),
+      hint,
+      ...fields,
+    ], [
+      h('button', { class: 'btn ghost', onclick: () => openSettingsModal() }, T('Back')),
+      h('button', { class: 'btn primary', onclick: save }, T('Save')),
+    ]);
+  }
+
+  async function turnOffLock() {
+    const cfg = getLockCfg();
+    if (!cfg) return;
+    const secret = prompt(T('Turn off ER Lock? Enter your current PIN or password.'));
+    if (secret === null) return;
+    if (!(await checkSecret(cfg, secret))) return toast(T('Current PIN or password is wrong'));
+    localStorage.removeItem(LOCK_KEY);
+    localStorage.removeItem(LOCK_FAIL_KEY);
+    toast('ER Lock is now off');
+    openSettingsModal();
+  }
+
+  function lockNow() {
+    if (!getLockCfg()) return;
+    showLockScreen();
+  }
+
+  function showLockScreen() {
+    const cfg = getLockCfg();
+    if (!cfg) return;
+    let lockEl = document.getElementById('er-lock');
+    if (lockEl) return;
+    let entered = '';
+    const pinMode = cfg.mode === 'pin';
+    const msg = h('div', { class: 'lock-msg' }, T(pinMode ? 'Enter your PIN to continue' : 'Enter your password to continue'));
+    const dots = h('div', { class: 'lock-dots' });
+    const drawDots = () => {
+      const n = pinMode ? cfg.len : 0;
+      dots.replaceChildren(...Array.from({ length: n }, (_, i) => h('span', { class: 'lock-dot' + (i < entered.length ? ' on' : '') })));
+    };
+    const pwIn = h('input', { type: 'password', autocomplete: 'off', placeholder: T('Password') });
+
+    const failInfo = () => JSON.parse(localStorage.getItem(LOCK_FAIL_KEY) || '{"n":0,"until":0}');
+    const attempt = async (secret) => {
+      const f = failInfo();
+      const wait = Math.ceil((f.until - Date.now()) / 1000);
+      if (wait > 0) return msg.textContent = T('Too many wrong attempts. Wait {s} seconds.', { s: wait });
+      if (await checkSecret(cfg, secret)) {
+        localStorage.removeItem(LOCK_FAIL_KEY);
+        lockEl.remove();
+        return;
+      }
+      const n = f.n + 1;
+      const until = n >= 5 ? Date.now() + 30000 : 0;
+      localStorage.setItem(LOCK_FAIL_KEY, JSON.stringify({ n: n >= 5 ? 0 : n, until }));
+      entered = '';
+      pwIn.value = '';
+      drawDots();
+      msg.textContent = T(pinMode ? 'Wrong PIN. Try again.' : 'Wrong password. Try again.');
+    };
+
+    const press = (k) => {
+      if (k === 'back') entered = entered.slice(0, -1);
+      else if (entered.length < cfg.len) entered += k;
+      drawDots();
+      if (entered.length === cfg.len) attempt(entered);
+    };
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'];
+    const pad = h('div', { class: 'lock-pad' }, keys.map((k) => k === ''
+      ? h('span', {})
+      : h('button', { type: 'button', class: 'lock-key' + (k === 'back' ? ' back' : ''), onclick: () => press(k) }, k === 'back' ? icon('close', 20) : k)));
+
+    const forgot = h('button', {
+      type: 'button', class: 'lock-forgot',
+      onclick: async () => {
+        if (!confirm(T('Forgot it? Logging out also removes ER Lock on this device. Continue?'))) return;
+        localStorage.removeItem(LOCK_KEY);
+        localStorage.removeItem(LOCK_FAIL_KEY);
+        document.getElementById('er-lock')?.remove();
+        await logout();
+      },
+    }, T('Forgot? Log out'));
+
+    const unlockBtn = h('button', { type: 'button', class: 'btn primary wide', onclick: () => attempt(pwIn.value) }, T('Unlock'));
+    pwIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') attempt(pwIn.value); });
+
+    lockEl = h('div', { id: 'er-lock', class: 'er-lock', role: 'dialog', 'aria-label': 'ER Lock' },
+      h('div', { class: 'lock-card' },
+        h('div', { class: 'lock-ic' }, icon('lock', 30)),
+        h('h2', {}, T('ER Moto is locked')),
+        msg,
+        pinMode ? dots : h('div', { class: 'lock-pw' }, pwIn, unlockBtn),
+        pinMode ? pad : null,
+        forgot));
+    document.body.appendChild(lockEl);
+    drawDots();
+    if (!pinMode) setTimeout(() => pwIn.focus(), 50);
+  }
+
+  // Lock the app after it has been in the background longer than the auto-lock time.
+  document.addEventListener('visibilitychange', () => {
+    const cfg = getLockCfg();
+    if (!cfg) return;
+    if (document.visibilityState === 'hidden') {
+      localStorage.setItem(LOCK_BG_KEY, String(Date.now()));
+    } else {
+      const since = Number(localStorage.getItem(LOCK_BG_KEY) || 0);
+      if (!since || Date.now() - since >= (cfg.timeout || 0)) lockNow();
+    }
+  });
 
   // Lets the signed-in user delete their own account. The username must be typed to confirm.
   async function deleteOwnAccount() {
@@ -1774,18 +2041,18 @@
     if (typed === null) return;
     try {
       const { data: { session } } = await sb.auth.getSession();
-      if (!session) throw new Error('Please sign in again.');
+      if (!session) throw new Error(T('Please sign in again.'));
       const res = await fetch(cfg.SUPABASE_URL + '/functions/v1/delete-account', {
         method: 'POST',
         headers: { 'content-type': 'application/json', apikey: cfg.SUPABASE_KEY, authorization: 'Bearer ' + session.access_token },
         body: JSON.stringify({ confirm: typed.trim() }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || 'Could not delete the account. Please try again.');
+      if (!res.ok) throw new Error(body.error || T('Could not delete the account. Please try again.'));
       chatKeys.clear();
       await sb.auth.signOut().catch(() => {});
       closeModal();
-      toast('Your account has been deleted.');
+      toast(T('Your account has been deleted.'));
       renderAuth('login');
     } catch (e) { toast(e.message); }
   }
@@ -1804,7 +2071,7 @@
           h('small', { class: 'muted' }, T('Joined: {d}', { d: new Date(user.createdAt).toLocaleDateString() })),
           h('div', { class: 'status' }, state.online.has(user.id) ? '● Online' : '○ Offline')),
       ], user.id !== state.me.id
-        ? [h('button', { class: 'btn ghost', onclick: () => blockUser(user.id) }, 'Block'),
+        ? [h('button', { class: 'btn ghost', onclick: () => blockUser(user.id) }, T('Block')),
            h('button', { class: 'btn primary', onclick: () => startDirect(user.id) }, 'Message')]
         : null);
     } catch (e) { toast(e.message); }
@@ -1882,11 +2149,11 @@
     };
 
     openModal('Notun Group', [
-      labelled('Group naam', nameInput),
+      labelled(T('Group naam'), nameInput),
       labelled('Member', search),
       chips,
       results,
-    ], [h('button', { class: 'btn primary', onclick: create }, 'Group toiri koro')]);
+    ], [h('button', { class: 'btn primary', onclick: create }, T('Group toiri koro'))]);
     runSearch();
   }
 
@@ -1896,13 +2163,14 @@
       const { data: { session } } = await sb.auth.getSession();
       if (!session) return renderAuth();
       await startApp(session.user.id);
+      if (getLockCfg()) showLockScreen();
     } catch (e) {
       // a broken session or missing profile: sign out and show login again
       if (/Profile paoa|JWT|refresh/i.test(e.message || '')) {
         await sb.auth.signOut().catch(() => {});
         return renderAuth('login', e.message);
       }
-      toast(e.message + ' Abar chesta hocche...');
+      toast(e.message + T(' Abar chesta hocche...'));
       setTimeout(boot, 3000);
     }
   }
