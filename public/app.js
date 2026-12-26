@@ -1,0 +1,1532 @@
+(() => {
+  'use strict';
+
+  /* ================= supabase ================= */
+  const cfg = window.ER_CONFIG || {};
+  const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+  const BUCKET = 'chat-media';
+  const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
+  const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
+  // Secret passphrase: 10-64 characters. A 6-digit PIN can be brute-forced offline, so it is not accepted.
+  const PIN_RE = /^.{10,64}$/u;
+  const PIN_HELP = 'Secret passphrase 10-64 character hote hobe (letter, number, symbol jeta khushi)';
+  const LOCKED_TEXT = '🔒 Ei message ta ei device e kholte parchi na';
+  const LEGACY_CHAT = 'Ei chat ta purono (encrypted na). Notun chat shuru koro.';
+  const chatKeys = new Map();            // conversationId -> AES chat key (memory only)
+  const mediaUrls = new Map();           // storage path -> decrypted blob URL (memory only)
+  let myPriv = null;                     // my identity private key (non-extractable)
+
+  /* ================= state ================= */
+  const state = {
+    me: null,                 // my profile: {id, username, displayName, bio, avatar, createdAt}
+    convos: [],
+    activeId: null,           // conversation uuid
+    messages: [],
+    hasMore: false,
+    loadingOlder: false,
+    search: '',
+    userResults: [],
+    searchTimer: null,
+    online: new Set(),        // user ids online (presence)
+    typing: new Map(),        // conversationId -> Map(userId -> {name, timer})
+    chan: null,               // realtime channel
+    chanReady: false,
+    wasReady: false,
+    drafts: {},
+    rec: null,                // active voice recording
+    notified: new Set(),
+    profiles: new Map(),      // userId -> {displayName, avatar}
+  };
+
+  const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+  const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+  const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+  const EMOJIS = ['😀', '😂', '😍', '🥰', '😎', '😊', '😢', '😡', '😘', '🤔',
+    '😅', '🥳', '😴', '🤩', '😜', '🥺', '👍', '👎', '👏', '🙏',
+    '🙌', '💪', '👋', '🤝', '❤️', '🔥', '✨', '💯', '🎉', '🌹',
+    '☕', '🍕', '🍛', '🏍️', '📷', '🎤', '✅', '❌', '🌙', '😇'];
+
+  const $ = (sel) => document.querySelector(sel);
+
+  /* ================= helpers ================= */
+  // Safe element builder: strings are inserted as text (no XSS).
+  function h(tag, props, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v;
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'placeholder' || k === 'title' || k === 'alt') el[k] = T(String(v));
+      else if (k in el) el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) {
+      if (c === null || c === undefined || c === false) continue;
+      el.append(c instanceof Node ? c : document.createTextNode(typeof c === 'string' ? T(c) : String(c)));
+    }
+    return el;
+  }
+
+  // User-written text (names, messages, bios). Never translated.
+  const U = (text) => document.createTextNode(String(text ?? ''));
+
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = T(String(msg));
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  function colorFor(seed) {
+    const hues = [262, 292, 322, 340, 200, 230];
+    const n = typeof seed === 'number' ? seed : [...String(seed)].reduce((a, c) => a + c.charCodeAt(0), 0);
+    return `hsl(${hues[n % hues.length]} 65% 52%)`;
+  }
+  function initials(name) {
+    const parts = String(name || '?').trim().split(/\s+/).slice(0, 2);
+    return parts.map((p) => Array.from(p)[0] || '').join('').toUpperCase() || '?';
+  }
+  function avatarEl({ name = '?', avatar, seed = 0 }, size = 40) {
+    const el = h('div', {
+      class: 'avatar',
+      style: `width:${size}px;height:${size}px;background:${colorFor(seed)};font-size:${Math.round(size * 0.4)}px`,
+    });
+    if (avatar) el.append(h('img', { src: avatar, alt: '', loading: 'lazy' }));
+    else el.textContent = initials(name);
+    return el;
+  }
+  function labelled(text, control) {
+    return h('label', { class: 'field' }, h('span', {}, text), control);
+  }
+  function fmtTime(ts) {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  function fmtShort(ts) {
+    const d = new Date(ts);
+    if (d.toDateString() === new Date().toDateString()) return fmtTime(ts);
+    return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+  function dayLabel(ts) {
+    const d = new Date(ts);
+    const today = new Date();
+    const yest = new Date();
+    yest.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return T('Aj');
+    if (d.toDateString() === yest.toDateString()) return T('Gotokal');
+    return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+  const dayKey = (ts) => new Date(ts).toDateString();
+  const activeConvo = () => state.convos.find((c) => c.id === state.activeId) || null;
+  const logoImg = (cls = '') => h('img', { class: 'logo-img ' + cls, src: '/logo.svg', alt: 'ER Moto' });
+
+  function mergeMessages(a, b) {
+    const map = new Map();
+    for (const m of [...a, ...b]) map.set(m.id, m);
+    return [...map.values()].sort((x, y) => x.id - y.id);
+  }
+
+  function randomHex(len = 32) {
+    const bytes = new Uint8Array(len / 2);
+    crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Turns an error from supabase-js into a friendly message.
+  function fail(error) {
+    const raw = (error && (error.message || error.error_description)) || '';
+    let msg = raw || 'Kichu ekta vul hoyeche';
+    if (/Invalid login credentials/i.test(raw)) msg = 'Username ba password bhul';
+    else if (/already registered|already exists|Database error saving new user|duplicate key/i.test(raw)) msg = 'Ei username ta already ache, arekta din';
+    else if (/at least 6/i.test(raw)) msg = 'Password kompokhe 6 character hote hobe';
+    else if (/Failed to fetch|NetworkError|network/i.test(raw)) msg = 'Internet connection check koro';
+    return new Error(msg);
+  }
+
+  // Storage public URL for a stored path
+  const attachUrl = (path) => (path ? sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : null);
+
+  function toProfile(r) {
+    return {
+      id: r.id,
+      username: r.username,
+      displayName: r.display_name ?? r.displayName,
+      bio: r.bio || '',
+      avatar: r.avatar_url ?? r.avatar ?? null,
+      createdAt: r.created_at ?? r.createdAt,
+      pubkey: r.pubkey ?? null,
+    };
+  }
+
+  function cacheProfile(p) {
+    state.profiles.set(p.id, { displayName: p.displayName, avatar: p.avatar });
+  }
+
+  async function ensureProfiles(ids) {
+    const missing = [...new Set(ids)].filter((id) => !state.profiles.has(id));
+    if (!missing.length) return;
+    const { data } = await sb.from('profiles').select('id,display_name,avatar_url').in('id', missing);
+    (data || []).forEach((r) => state.profiles.set(r.id, { displayName: r.display_name, avatar: r.avatar_url }));
+  }
+
+  /* ================= e2ee helpers ================= */
+  // Returns the chat key for a conversation (cached in memory after the first unwrap).
+  async function keyFor(cid, wrap) {
+    if (chatKeys.has(cid)) return chatKeys.get(cid);
+    if (!wrap || !myPriv) return null;
+    const k = await EC.unwrapChatKey(wrap, myPriv);
+    chatKeys.set(cid, k);
+    return k;
+  }
+
+  async function chatKeyFor(cid) {
+    if (chatKeys.has(cid)) return chatKeys.get(cid);
+    let c = state.convos.find((x) => x.id === cid);
+    if (!c) { await loadConvos().catch(() => {}); c = state.convos.find((x) => x.id === cid); }
+    return c ? keyFor(cid, c.wrappedKey).catch(() => null) : null;
+  }
+
+  // Decrypts a media file into a blob URL (cached per storage path).
+  async function mediaUrl(path, p) {
+    if (mediaUrls.has(path)) return mediaUrls.get(path);
+    const res = await fetch(attachUrl(path));
+    if (!res.ok) throw new Error('File download hocche na');
+    const plain = await EC.openFile(await res.arrayBuffer(), p.k, p.iv);
+    const url = URL.createObjectURL(new Blob([plain], { type: p.m || 'application/octet-stream' }));
+    mediaUrls.set(path, url);
+    return url;
+  }
+
+  // Turns a stored row into displayable fields. Rows written before E2EE have plaintext in body.
+  async function unpackRow(r, cid, key, full) {
+    if (r.deleted) return { body: null, attachment: null, duration: null, locked: false, pendingMedia: null };
+    if (!EC.isSealed(r.body)) {
+      return { body: r.body || null, attachment: full ? attachUrl(r.attachment_path) : null,
+        duration: r.duration || null, locked: false, pendingMedia: null };
+    }
+    if (!key) return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true, pendingMedia: null };
+    let p;
+    try { p = await EC.openJSON(key, r.body, cid); } catch { return { body: LOCKED_TEXT, attachment: null, duration: null, locked: true, pendingMedia: null }; }
+    let attachment = null;
+    let pendingMedia = null;
+    if (full && r.attachment_path) {
+      if (r.kind === 'video' && !mediaUrls.has(r.attachment_path)) {
+        // videos can be large: download and decrypt only when the user taps play
+        pendingMedia = { path: r.attachment_path, p };
+      } else {
+        try { attachment = await mediaUrl(r.attachment_path, p); } catch { attachment = null; }
+      }
+    }
+    return { body: p.b || null, attachment, duration: p.d || null, locked: false, pendingMedia };
+  }
+
+  // Normalizes a message row (from REST or realtime) into the UI shape.
+  async function decodeMsg(r, sender, key) {
+    const cached = state.profiles.get(r.sender_id) || { displayName: '?', avatar: null };
+    const s = sender || cached;
+    const u = await unpackRow(r, r.conversation_id, key, true);
+    return {
+      id: Number(r.id),
+      conversationId: r.conversation_id,
+      senderId: r.sender_id,
+      senderName: s.displayName,
+      senderAvatar: s.avatar || null,
+      kind: r.kind || 'text',
+      body: u.body,
+      attachment: u.attachment,
+      duration: u.duration,
+      pendingMedia: u.pendingMedia,
+      deleted: !!r.deleted,
+      locked: u.locked,
+      createdAt: r.created_at,
+    };
+  }
+
+  // Normalizes a conversation row from list_conversations(); the last message preview is decrypted.
+  async function normConvo(r) {
+    const members = (r.members || []).map(toProfile);
+    members.forEach(cacheProfile);
+    const me = state.me.id;
+    let title = r.name;
+    let avatar = null;
+    let otherUserId = null;
+    if (r.type === 'direct') {
+      const o = members.find((m) => m.id !== me);
+      title = o ? o.displayName : 'Unknown user';
+      avatar = o ? o.avatar : null;
+      otherUserId = o ? o.id : null;
+    }
+    const wrappedKey = r.my_key || null;
+    let lastMessage = null;
+    if (r.last_message) {
+      const lm = r.last_message;
+      const key = await keyFor(r.id, wrappedKey).catch(() => null);
+      const u = await unpackRow({ body: lm.body, attachment_path: lm.attachment, duration: lm.duration, deleted: lm.deleted },
+        r.id, key, false);
+      lastMessage = { ...lm, body: u.body, attachment: null, deleted: !!lm.deleted, locked: u.locked };
+    }
+    return {
+      id: r.id,
+      type: r.type,
+      title,
+      avatar,
+      otherUserId,
+      members,
+      wrappedKey,
+      lastMessage,
+      unread: Number(r.unread) || 0,
+      updatedAt: r.updated_at,
+    };
+  }
+
+  /* ================= auth ================= */
+  const emailOf = (username) => `${username.toLowerCase()}@${cfg.USERNAME_EMAIL_DOMAIN}`;
+
+  function renderAuth(mode = 'login', error = '') {
+    const isLogin = mode === 'login';
+    const form = h('form', { class: 'auth-form', autocomplete: 'on' },
+      h('div', { class: 'tabs' },
+        h('button', { type: 'button', class: 'tab' + (isLogin ? ' active' : ''), onclick: () => renderAuth('login') }, 'Login'),
+        h('button', { type: 'button', class: 'tab' + (!isLogin ? ' active' : ''), onclick: () => renderAuth('register') }, 'Notun Account')),
+      !isLogin ? labelled('Tomar naam (display name)', h('input', { name: 'displayName', placeholder: 'jemon: Rahim Ahmed', maxlength: 40, required: true, autocomplete: 'name' })) : null,
+      labelled('Username', h('input', { name: 'username', placeholder: 'a-z, 0-9, _ (jemon rahim_01)', maxlength: 20, required: true, autocomplete: 'username', autocapitalize: 'none' })),
+      labelled('Password', h('input', { name: 'password', type: 'password', placeholder: 'kompokhe 6 character', maxlength: 100, required: true, autocomplete: isLogin ? 'current-password' : 'new-password' })),
+      !isLogin ? labelled('Secret passphrase (10+ character)', h('input', { name: 'pin', type: 'password', placeholder: 'jemon: moto-ride-2026', minlength: 10, maxlength: 64, required: true, autocomplete: 'new-password' })) : null,
+      !isLogin ? h('small', { class: 'muted' }, 'Ei passphrase diye tomar message encrypted hoy. Bhule gele notun device e purono message kholbe na. Kauke dibe na, kothao likhe rakho.') : null,
+      error ? h('div', { class: 'error' }, error) : null,
+      h('button', { class: 'btn primary wide', type: 'submit' }, isLogin ? 'Login' : 'Account toiri koro'));
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(form));
+      const username = String(data.username || '').trim().toLowerCase();
+      const password = String(data.password || '');
+      const displayName = String(data.displayName || '').trim();
+      const btn = form.querySelector('button[type=submit]');
+      try {
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Username 3-20 character, shudhu a-z, 0-9 ar _');
+        if (!isLogin && (displayName.length < 1 || displayName.length > 40)) throw new Error('Naam 1-40 character hote hobe');
+        if (password.length < 6) throw new Error('Password kompokhe 6 character hote hobe');
+        const pin = String(data.pin || '');
+        if (!isLogin && !PIN_RE.test(pin)) throw new Error(PIN_HELP);
+        btn.disabled = true;
+        btn.textContent = 'Opekkha koro...';
+        if (isLogin) {
+          const { error: err } = await sb.auth.signInWithPassword({ email: emailOf(username), password });
+          if (err) throw fail(err);
+        } else {
+          const { data: out, error: err } = await sb.auth.signUp({
+            email: emailOf(username),
+            password,
+            options: { data: { username, display_name: displayName } },
+          });
+          if (err) throw fail(err);
+          if (!out.session) throw new Error('Account toiri hoyeche kintu login hocche na. Supabase Auth settings check koro.');
+          await setupKeys(out.session.user.id, pin);
+        }
+        const { data: { session } } = await sb.auth.getSession();
+        await startApp(session.user.id);
+      } catch (err) {
+        renderAuth(mode, err.message);
+      }
+    });
+
+    $('#root').replaceChildren(h('div', { class: 'auth-wrap' },
+      h('div', { class: 'brand-big' },
+        logoImg('big'),
+        h('h1', {}, 'ER Moto'),
+        h('p', {}, 'Bondhu ar pariwarer shathe real-time chat koro')),
+      form));
+  }
+
+  // loads my profile + conversations, then shows the chat UI
+  async function startApp(uid) {
+    const { data, error } = await sb.from('profiles').select('*').eq('id', uid).single();
+    if (error || !data) throw new Error('Profile paoa jay ni. Abar login koro.');
+    state.me = toProfile(data);
+    cacheProfile(state.me);
+    await ensureIdentity(uid);
+    await loadConvos();
+    buildShell();
+    connectRealtime();
+    window.ERCalls.init({
+      sb,
+      EC,
+      me: () => state.me,
+      chatKeyFor,
+      toast,
+      nameOf: (cid, uid) => {
+        const c = state.convos.find((x) => x.id === cid);
+        const m = c && c.members.find((x) => x.id === uid);
+        return m ? m.displayName : T('Friend');
+      },
+      logCall: (cid, body) => sendPayload(cid, { kind: 'call', body }).then((m) => onNewMessage(m)),
+      t: T,
+    });
+  }
+
+  /* ----- identity keys (PIN) ----- */
+  // Creates the identity key pair, stores the PIN-wrapped private key on the server and keeps the rest on this device.
+  async function setupKeys(uid, pin) {
+    const id = await EC.createIdentity(pin);
+    const { error: kErr } = await sb.from('user_keys').upsert({ user_id: uid, enc_privkey: id.encPrivkey, pin_salt: id.pinSalt });
+    if (kErr) throw fail(kErr);
+    const { error: pErr } = await sb.from('profiles').update({ pubkey: id.pubkey }).eq('id', uid);
+    if (pErr) throw fail(pErr);
+    await EC.local.set('identity', uid, id.privateKey);
+    return id;
+  }
+
+  // Full-page PIN prompt. mode: 'setup' (new PIN) or 'restore' (existing PIN).
+  function askPin(mode, error = '') {
+    return new Promise((resolve) => {
+      const setup = mode === 'setup';
+      const input = h('input', { name: 'pin', type: 'password', maxlength: 64, autocomplete: 'off', placeholder: '10+ character', required: true });
+      const form = h('form', { class: 'auth-form' },
+        h('h2', {}, setup ? 'Secret passphrase set koro' : 'Passphrase diye message unlock koro'),
+        h('p', { class: 'muted' }, setup
+          ? 'Ei passphrase diye tomar message encrypted hobe. Bhule gele notun device e purono message kholbe na.'
+          : 'Ei device e tomar chat key nai. Account er passphrase din.'),
+        labelled(setup ? 'Notun passphrase (10+ character)' : 'Passphrase', input),
+        error ? h('div', { class: 'error' }, error) : null,
+        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
+        h('button', {
+          class: 'btn ghost wide', type: 'button',
+          onclick: async () => {
+            await sb.auth.signOut().catch(() => {});
+            await EC.local.clearAll().catch(() => {});
+            renderAuth();
+          },
+        }, 'Logout'));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const pin = input.value;
+        if (!PIN_RE.test(pin)) return askPin(mode, PIN_HELP).then(resolve);
+        resolve(pin);
+      });
+      $('#root').replaceChildren(h('div', { class: 'auth-wrap' },
+        h('div', { class: 'brand-big' }, logoImg('big'), h('h1', {}, 'ER Moto')),
+        form));
+      input.focus();
+    });
+  }
+
+  // Makes sure this device has my private identity key. Restores it with PIN, or sets up keys for old accounts.
+  async function ensureIdentity(uid) {
+    let id = await EC.local.get('identity', uid).catch(() => null);
+    if (!id) {
+      const { data: row, error } = await sb.from('user_keys').select('enc_privkey,pin_salt').eq('user_id', uid).maybeSingle();
+      if (error) throw fail(error);
+      if (row) {
+        let pin = await askPin('restore');
+        for (;;) {
+          try {
+            id = await EC.restoreIdentity(pin, row.enc_privkey, row.pin_salt);
+            break;
+          } catch {
+            pin = await askPin('restore', 'Passphrase bhul. Abar chesta koro.');
+          }
+        }
+        await EC.local.set('identity', uid, id);
+      } else {
+        // account made before E2EE: set a PIN now
+        const pin = await askPin('setup');
+        const made = await setupKeys(uid, pin);
+        id = made.privateKey;
+        state.me.pubkey = made.pubkey;
+      }
+    }
+    myPriv = id;
+    if (!state.me.pubkey) {
+      const { data } = await sb.from('profiles').select('pubkey').eq('id', uid).single();
+      state.me.pubkey = (data && data.pubkey) || null;
+    }
+  }
+
+  function handleSignedOut() {
+    if (state.chan) { sb.removeChannel(state.chan); state.chan = null; }
+    stopRecording(false);
+    if (window.ERCalls) window.ERCalls.stop();
+    chatKeys.clear();
+    mediaUrls.forEach((u) => URL.revokeObjectURL(u));
+    mediaUrls.clear();
+    myPriv = null;
+    EC.local.clearAll().catch(() => {});
+    Object.assign(state, {
+      me: null, convos: [], activeId: null, messages: [], hasMore: false,
+      online: new Set(), typing: new Map(), drafts: {}, userResults: [], search: '',
+      notified: new Set(), profiles: new Map(), chanReady: false, wasReady: false,
+    });
+    localStorage.removeItem('ermoto_active');
+    document.body.classList.remove('chat-open');
+    $('#conn').classList.add('hidden');
+    closeModal();
+    renderAuth();
+  }
+
+  async function logout() {
+    await sb.auth.signOut();
+    handleSignedOut();
+  }
+
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT' && state.me) handleSignedOut();
+  });
+
+  /* ================= shell & sidebar ================= */
+  function buildShell() {
+    $('#root').replaceChildren(h('div', { class: 'app' },
+      h('aside', { id: 'sidebar' },
+        h('div', { id: 'side-head' }),
+        h('div', { class: 'search-wrap' },
+          h('input', { id: 'search', class: 'search', placeholder: 'Search user ba chat...', autocomplete: 'off', oninput: onSearchInput })),
+        h('div', { id: 'side-body', class: 'side-body' })),
+      h('section', { id: 'chat' })));
+
+    const saved = localStorage.getItem('ermoto_active');
+    if (saved && state.convos.some((c) => c.id === saved)) state.activeId = saved;
+    refreshSide();
+    renderChat();
+    if (state.activeId) document.body.classList.add('chat-open');
+  }
+
+  function notifSupported() { return 'Notification' in window; }
+
+  function notifButton() {
+    const granted = notifSupported() && Notification.permission === 'granted';
+    return h('button', {
+      class: 'icon-btn', title: granted ? 'Notification on ache' : 'Notification chalu koro',
+      onclick: async () => {
+        if (!notifSupported()) return toast('Ei browser e notification support nai');
+        if (Notification.permission === 'default') await Notification.requestPermission();
+        toast(Notification.permission === 'granted' ? 'Notification on ache ✔' : 'Browser settings theke notification allow koro');
+        refreshSide();
+      },
+    }, granted ? '🔔' : '🔕');
+  }
+
+  function refreshSide() {
+    const head = $('#side-head');
+    if (!head || !state.me) return;
+    head.replaceChildren(h('div', { class: 'side-top' },
+      h('div', { class: 'brand-top' }, h('b', {}, 'ER Moto')),
+      h('div', { class: 'side-actions' },
+        notifButton(),
+        h('button', { class: 'icon-btn', title: 'Group toiri koro', onclick: openGroupModal }, '👥'),
+        h('button', { class: 'me-btn-round', title: 'Amar profile', onclick: openProfileModal },
+          avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 32)))));
+    const side = $('#sidebar');
+    if (side && !side.querySelector('.fab-new')) {
+      side.append(h('button', { class: 'fab-new', title: 'Notun chat / group', onclick: openGroupModal }, '✎'));
+    }
+
+    const body = $('#side-body');
+    if (!body) return;
+    const q = state.search.trim().toLowerCase();
+    const filtered = state.convos.filter((c) => !q || c.title.toLowerCase().includes(q));
+    const nodes = [];
+    if (q) {
+      nodes.push(h('div', { class: 'section' }, 'Users'));
+      if (!state.userResults.length) nodes.push(h('div', { class: 'empty-small' }, 'Kono user paoa jay ni'));
+      state.userResults.forEach((u) => nodes.push(userRow(u)));
+      nodes.push(h('div', { class: 'section' }, 'Chat'));
+    }
+    if (!filtered.length) {
+      nodes.push(h('div', { class: 'empty-small' }, q
+        ? 'Kono chat nai'
+        : 'Ekhono kono chat nai. Upore 👥 diye group toiri koro, othoba kauke search kore message pathao.'));
+    }
+    filtered.forEach((c) => nodes.push(convoItem(c)));
+    body.replaceChildren(...nodes);
+  }
+
+  // Returns DOM nodes for the chat list preview. User text is never translated.
+  function previewNodes(last, c) {
+    if (!last) return [T('Message nai')];
+    const mine = last.senderId === state.me.id;
+    const who = [];
+    if (mine) who.push(T('Tumi: '));
+    else if (c.type === 'group') who.push(U(last.senderName + ': '));
+    if (last.deleted) return [...who, T('Message delete kora hoyeche')];
+    if (last.kind === 'image') return [...who, T('📷 Photo'), last.body ? U(' ' + last.body) : null];
+    if (last.kind === 'audio') return [...who, T('🎤 Voice message')];
+    if (last.kind === 'video') return [...who, T('🎥 Video'), last.body ? U(' ' + last.body) : null];
+    return [...who, U(last.body || '')];
+  }
+
+  function convoItem(c) {
+    const last = c.lastMessage;
+    const isOnline = c.type === 'direct' && state.online.has(c.otherUserId);
+    const unread = c.id !== state.activeId ? c.unread : 0;
+    return h('button', { class: 'convo' + (c.id === state.activeId ? ' active' : ''), onclick: () => openConvo(c.id) },
+      h('div', { class: 'av-wrap' },
+        avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 48),
+        isOnline ? h('span', { class: 'dot' }) : null),
+      h('div', { class: 'convo-text' },
+        h('div', { class: 'row' }, h('b', { class: 'name' }, U(c.title)), h('small', { class: 'time' }, last ? fmtShort(last.createdAt) : '')),
+        h('div', { class: 'row' }, h('span', { class: 'preview' }, ...previewNodes(last, c)),
+          unread ? h('span', { class: 'badge' }, unread > 99 ? '99+' : String(unread)) : null)));
+  }
+
+  function userRow(u) {
+    return h('button', { class: 'convo', onclick: () => startDirect(u.id) },
+      h('div', { class: 'av-wrap' },
+        avatarEl({ name: u.displayName, avatar: u.avatar, seed: u.id }, 48),
+        state.online.has(u.id) ? h('span', { class: 'dot' }) : null),
+      h('div', { class: 'convo-text' },
+        h('div', { class: 'row' }, h('b', { class: 'name' }, U(u.displayName))),
+        h('div', { class: 'row' }, h('span', { class: 'preview' }, '@' + u.username))));
+  }
+
+  // remove characters that have meaning in PostgREST filter syntax
+  const cleanQuery = (q) => q.toLowerCase().replace(/[%_,()*\\"']/g, '').slice(0, 50);
+
+  async function searchUsers(query) {
+    const q = cleanQuery(query.trim());
+    let req = sb.from('profiles').select('id,username,display_name,bio,avatar_url,created_at,pubkey')
+      .neq('id', state.me.id).limit(20);
+    req = q
+      ? req.or(`username.ilike.%${q}%,display_name.ilike.%${q}%`).order('display_name')
+      : req.order('created_at', { ascending: false });
+    const { data, error } = await req;
+    if (error) throw fail(error);
+    return (data || []).map(toProfile);
+  }
+
+  function onSearchInput(e) {
+    state.search = e.target.value;
+    clearTimeout(state.searchTimer);
+    const q = state.search.trim();
+    if (!q) { state.userResults = []; refreshSide(); return; }
+    refreshSide();
+    state.searchTimer = setTimeout(async () => {
+      try {
+        const users = await searchUsers(q);
+        users.forEach(cacheProfile);
+        if (state.search.trim() === q) { state.userResults = users; refreshSide(); }
+      } catch (err) { toast(err.message); }
+    }, 250);
+  }
+
+  async function loadConvos() {
+    const { data, error } = await sb.rpc('list_conversations');
+    if (error) throw fail(error);
+    state.convos = await Promise.all((data || []).map(normConvo));
+  }
+  async function refreshConvos() {
+    try { await loadConvos(); refreshSide(); renderSubtitle(); } catch { /* next event retries */ }
+  }
+
+  async function startDirect(userId) {
+    try {
+      const { data: other, error: oErr } = await sb.from('profiles').select('pubkey').eq('id', userId).single();
+      if (oErr) throw fail(oErr);
+      if (!other || !other.pubkey) throw new Error('Oi user ekhono secure hoy nai. Tar login kora dorkar.');
+      if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
+      const key = await EC.newChatKey();
+      const myWrap = await EC.wrapChatKey(key, state.me.pubkey);
+      const otherWrap = await EC.wrapChatKey(key, other.pubkey);
+      const { data, error } = await sb.rpc('create_direct_conversation', {
+        other: userId, my_wrap: myWrap, other_wrap: otherWrap,
+      });
+      if (error) throw fail(error);
+      closeModal();
+      await loadConvos();
+      openConvo(data);
+    } catch (e) { toast(e.message); }
+  }
+
+  /* ================= chat ================= */
+  function saveDraft() {
+    const ta = $('#composer textarea');
+    if (ta && state.activeId) state.drafts[state.activeId] = ta.value;
+  }
+
+  function openConvo(id) {
+    if (state.activeId === id) { document.body.classList.add('chat-open'); return; }
+    if (state.rec) return toast('Voice pathano ba cancel koro age');
+    stopTyping(state.activeId);
+    saveDraft();
+    state.activeId = id;
+    localStorage.setItem('ermoto_active', id);
+    state.messages = [];
+    state.hasMore = false;
+    state.search = '';
+    state.userResults = [];
+    const s = $('#search'); if (s) s.value = '';
+    document.body.classList.add('chat-open');
+    refreshSide();
+    renderChat();
+  }
+
+  function closeChat() {
+    if (state.rec) return toast('Voice pathano ba cancel koro age');
+    stopTyping(state.activeId);
+    saveDraft();
+    state.activeId = null;
+    state.messages = [];
+    localStorage.removeItem('ermoto_active');
+    document.body.classList.remove('chat-open');
+    refreshSide();
+    renderChat();
+  }
+
+  function renderChat() {
+    const box = $('#chat');
+    if (!box) return;
+    const c = activeConvo();
+    if (!c) {
+      box.replaceChildren(h('div', { class: 'welcome' },
+        logoImg('big'),
+        h('h2', {}, T('Welcome, '), U(state.me.displayName), '!'),
+        h('p', {}, 'Kono chat select koro, othoba search kore notun bondhu khuje message pathao.'),
+        h('button', { class: 'btn primary', onclick: openGroupModal }, 'Group toiri koro')));
+      return;
+    }
+
+    const ta = h('textarea', {
+      rows: 1, placeholder: 'Message likho...', maxlength: 4000,
+      oninput: (e) => { autoGrow(e.target); typingPing(); },
+      onkeydown: onComposerKey,
+    });
+    ta.value = state.drafts[c.id] || '';
+
+    const fileInput = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: onImagePicked });
+    const videoInput = h('input', { type: 'file', accept: 'video/*', class: 'hidden', onchange: onVideoPicked });
+    const emojiPanel = h('div', { class: 'emoji-panel hidden' },
+      EMOJIS.map((em) => h('button', { type: 'button', title: em, onclick: () => insertEmoji(em) }, em)));
+    const list = h('div', { id: 'messages', class: 'messages' });
+    list.addEventListener('scroll', () => { if (list.scrollTop < 80) loadOlder(); });
+
+    const form = h('form', {
+      id: 'composer', class: 'composer',
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (state.rec) stopRecording(true);
+        else sendMessage(c.id);
+      },
+    },
+      h('button', { type: 'button', class: 'tool', title: 'Photo pathao', onclick: () => fileInput.click() }, '📎'),
+      h('button', { type: 'button', class: 'tool', title: 'Video pathao (max 25MB)', onclick: () => videoInput.click() }, '🎥'),
+      h('button', { type: 'button', class: 'tool', title: 'Emoji', onclick: () => emojiPanel.classList.toggle('hidden') }, '😊'),
+      ta,
+      h('div', { class: 'rec-info' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00')),
+      h('button', { type: 'button', class: 'tool mic', title: 'Voice message (click chapo shuru, abar chapo pathate)', onclick: () => startRecording(c.id) }, '🎤'),
+      h('button', { type: 'button', class: 'tool cancel', title: 'Cancel', onclick: () => stopRecording(false) }, '✕'),
+      h('button', { class: 'btn primary send', type: 'submit', title: 'Pathao' }, '➤'),
+      fileInput,
+      videoInput);
+
+    box.replaceChildren(
+      h('header', { id: 'chat-head', class: 'chat-head' }),
+      list,
+      emojiPanel,
+      form);
+    autoGrow(ta);
+    renderHeader();
+    renderMessageList();
+    loadMessages(c.id, true);
+  }
+
+  function renderHeader() {
+    const head = $('#chat-head');
+    const c = activeConvo();
+    if (!head || !c) return;
+    head.replaceChildren(
+      h('button', { class: 'back-btn', title: 'Back', onclick: closeChat }, '←'),
+      avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 42),
+      h('div', {
+        class: 'chat-title',
+        onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
+      }, h('b', {}, U(c.title)), h('small', { id: 'chat-sub' }, subtitleText(c))),
+      c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Audio call', onclick: () => window.ERCalls.start(c, false) }, '📞') : null,
+      c.type === 'direct' ? h('button', { class: 'icon-btn', title: 'Video call', onclick: () => window.ERCalls.start(c, true) }, '🎥') : null,
+      c.type === 'group' ? h('button', { class: 'icon-btn', title: 'Ei group ta delete (ei device theke chole jao)', onclick: () => deleteChat(c.id) }, '🗑') : null);
+  }
+
+  function subtitleText(c) {
+    const t = state.typing.get(c.id);
+    if (t && t.size) {
+      const names = [...t.values()].map((x) => x.name);
+      return names.join(', ') + T(' typing...');
+    }
+    if (c.type === 'direct') return state.online.has(c.otherUserId) ? 'Online' : 'Offline';
+    const online = c.members.filter((m) => state.online.has(m.id)).length;
+    return T('{n} jon member · {m} jon online', { n: c.members.length, m: online });
+  }
+
+  function renderSubtitle() {
+    const el = $('#chat-sub');
+    const c = activeConvo();
+    if (el && c) el.textContent = subtitleText(c);
+  }
+
+  function renderMessageList() {
+    const list = $('#messages');
+    const c = activeConvo();
+    if (!list || !c) return;
+    const isGroup = c.type === 'group';
+    const nodes = [];
+    if (state.hasMore) nodes.push(h('button', { class: 'load-more', onclick: () => loadOlder() }, 'Aro purono message dekho'));
+    let prev = null;
+    for (const m of state.messages) {
+      if (!prev || dayKey(prev.createdAt) !== dayKey(m.createdAt)) {
+        nodes.push(h('div', { class: 'day' }, dayLabel(m.createdAt)));
+      }
+      nodes.push(msgNode(m, prev, isGroup));
+      prev = m;
+    }
+    if (!state.messages.length) nodes.push(h('div', { class: 'empty-small' }, T('Ekhono kono message nai. Hi bolo! 👋')));
+    list.replaceChildren(...nodes);
+  }
+
+  function contentNode(m) {
+    if (m.deleted) return h('div', { class: 'text' }, T('Ei message ta delete kora hoyeche'));
+    if (m.kind === 'image') {
+      return h('div', { class: 'media' },
+        h('a', { href: m.attachment, target: '_blank', rel: 'noopener' },
+          h('img', { src: m.attachment, alt: 'Photo', loading: 'lazy' })),
+        m.body ? h('div', { class: 'text' }, U(m.body)) : null);
+    }
+    if (m.kind === 'video') {
+      if (m.attachment) {
+        return h('div', { class: 'media' },
+          h('video', { controls: true, playsinline: true, preload: 'metadata', src: m.attachment }),
+          m.body ? h('div', { class: 'text' }, U(m.body)) : null);
+      }
+      if (m.pendingMedia) {
+        return h('div', { class: 'media' },
+          h('button', { class: 'btn ghost', type: 'button', onclick: () => loadVideo(m) },
+            T('▶ Video dekho') + (m.duration ? ' (' + fmtDur(m.duration) + ')' : '')),
+          m.body ? h('div', { class: 'text' }, U(m.body)) : null);
+      }
+      return h('div', { class: 'text' }, U(m.body || T('Video load hocche na')));
+    }
+    if (m.kind === 'audio') {
+      return h('div', { class: 'audio' },
+        h('audio', { controls: true, preload: 'metadata', src: m.attachment }),
+        m.duration ? h('small', { class: 'muted' }, fmtDur(m.duration)) : null);
+    }
+    return h('div', { class: 'text' }, U(m.body));
+  }
+
+  async function loadVideo(m) {
+    if (!m.pendingMedia) return;
+    try {
+      toast('Video load hocche...');
+      m.attachment = await mediaUrl(m.pendingMedia.path, m.pendingMedia.p);
+      m.pendingMedia = null;
+      renderMessageList();
+    } catch (e) { toast(e.message || 'Video load hocche na'); }
+  }
+
+  function msgNode(m, prev, isGroup) {
+    const mine = m.senderId === state.me.id;
+    const sameSender = !!prev && prev.senderId === m.senderId && dayKey(prev.createdAt) === dayKey(m.createdAt);
+    const showName = isGroup && !mine && !sameSender;
+    return h('div', { class: 'msg-row ' + (mine ? 'mine' : 'theirs') + (sameSender ? ' grouped' : ''), 'data-id': m.id },
+      !mine ? (showName
+        ? avatarEl({ name: m.senderName, avatar: m.senderAvatar, seed: m.senderId }, 30)
+        : h('div', { class: 'av-spacer' })) : null,
+      h('div', { class: 'bubble' + (m.deleted ? ' deleted' : '') },
+        showName ? h('div', { class: 'sender' }, U(m.senderName)) : null,
+        contentNode(m),
+        h('div', { class: 'meta' },
+          h('span', {}, fmtTime(m.createdAt)),
+          mine && !m.deleted ? h('button', { class: 'del', onclick: () => deleteMessage(m.id) }, 'Delete') : null)));
+  }
+
+  async function fetchMessages(cid, before) {
+    let q = sb.from('messages')
+      .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at,sender:profiles!sender_id(display_name,avatar_url)')
+      .eq('conversation_id', cid)
+      .order('id', { ascending: false })
+      .limit(41);
+    if (before) q = q.lt('id', before);
+    const { data, error } = await q;
+    if (error) throw fail(error);
+    const rows = data || [];
+    const hasMore = rows.length > 40;
+    const key = await chatKeyFor(cid);
+    const messages = await Promise.all(rows.slice(0, 40).reverse().map((r) => decodeMsg(r, r.sender
+      ? { displayName: r.sender.display_name, avatar: r.sender.avatar_url }
+      : null, key)));
+    return { messages, hasMore };
+  }
+
+  async function loadMessages(cid, initial) {
+    if (!initial) {
+      if (state.loadingOlder) return;
+      state.loadingOlder = true;
+    }
+    try {
+      const before = initial ? null : state.messages[0] && state.messages[0].id;
+      const data = await fetchMessages(cid, before);
+      if (cid !== state.activeId) return;
+      const list = $('#messages');
+      const prevHeight = list ? list.scrollHeight : 0;
+      state.messages = mergeMessages(state.messages, data.messages);
+      state.hasMore = data.hasMore;
+      renderMessageList();
+      if (list) list.scrollTop = initial ? list.scrollHeight : list.scrollHeight - prevHeight;
+      if (initial) markRead();
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      if (!initial) state.loadingOlder = false;
+    }
+  }
+
+  function loadOlder() {
+    if (state.hasMore && !state.loadingOlder && state.activeId) loadMessages(state.activeId, false);
+  }
+
+  function onComposerKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $('#composer').requestSubmit();
+    }
+  }
+
+  function autoGrow(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+  }
+
+  function insertEmoji(em) {
+    const ta = $('#composer textarea');
+    if (!ta) return;
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? start;
+    ta.value = ta.value.slice(0, start) + em + ta.value.slice(end);
+    const pos = start + em.length;
+    ta.setSelectionRange(pos, pos);
+    ta.focus();
+    autoGrow(ta);
+    typingPing();
+  }
+
+  // Uploads encrypted bytes to storage. Returns the storage path.
+  async function uploadCipher(bytes) {
+    const path = `${state.me.id}/${randomHex(24)}.bin`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type: 'application/octet-stream' }), {
+      contentType: 'application/octet-stream',
+      upsert: false,
+    });
+    if (error) throw fail(error);
+    return path;
+  }
+
+  // Sends one message. Body and media are encrypted with the chat key; the server only sees ciphertext.
+  // media: plain Uint8Array (optional). Returns the normalized message.
+  async function sendPayload(cid, { kind = 'text', body = '', media = null, mime = null, duration = null }) {
+    const key = await chatKeyFor(cid);
+    if (!key) throw new Error(LEGACY_CHAT);
+    const payload = { t: kind, b: body };
+    let path = null;
+    let localUrl = null;
+    if (media) {
+      const f = await EC.sealFile(media);
+      path = await uploadCipher(f.data);
+      payload.k = f.key;
+      payload.iv = f.iv;
+      payload.m = mime;
+      if (duration) payload.d = duration;
+      localUrl = URL.createObjectURL(new Blob([media], { type: mime || 'application/octet-stream' }));
+      mediaUrls.set(path, localUrl);
+    }
+    const sealed = await EC.sealJSON(key, payload, cid);
+    const { data, error } = await sb.from('messages')
+      .insert({
+        conversation_id: cid,
+        sender_id: state.me.id,
+        kind,
+        body: sealed,
+        attachment_path: path,
+        duration: null,
+      })
+      .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at')
+      .single();
+    if (error) {
+      if (path) sb.storage.from(BUCKET).remove([path]).catch(() => {});
+      throw fail(error);
+    }
+    return decodeMsg(data, { displayName: state.me.displayName, avatar: state.me.avatar }, key);
+  }
+
+  function deleteChat(cid) {
+    const c = state.convos.find((x) => x.id === cid);
+    if (!c) return;
+    if (!confirm(T('"{c}" group theke tumi bairo hoye jabe. Ei device er chat data o mucha hobe. Continue?', { c: c.title }))) return;
+    sb.rpc('leave_conversation', { cid }).then(({ error }) => {
+      if (error) return toast(fail(error).message);
+      chatKeys.delete(cid);
+      state.convos = state.convos.filter((x) => x.id !== cid);
+      closeChat();
+      toast('Group delete hoyeche');
+    }, (e) => toast(e.message));
+  }
+
+  async function uploadBlob(blob, ext) {
+    const path = `${state.me.id}/${randomHex(24)}.${ext}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, {
+      contentType: (blob.type || 'application/octet-stream').split(';')[0],
+      upsert: false,
+    });
+    if (error) throw fail(error);
+    return path;
+  }
+
+  async function sendMessage(cid) {
+    const ta = $('#composer textarea');
+    if (!ta) return;
+    const body = ta.value.trim();
+    if (!body) return;
+    ta.value = '';
+    autoGrow(ta);
+    state.drafts[cid] = '';
+    stopTyping(cid);
+    try {
+      const m = await sendPayload(cid, { kind: 'text', body });
+      onNewMessage(m);
+    } catch (e) {
+      const again = $('#composer textarea');
+      if (again && state.activeId === cid && !again.value) { again.value = body; autoGrow(again); }
+      toast(e.message);
+    }
+  }
+
+  async function onImagePicked(e) {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('Shudhu image pathano jay');
+    const cid = state.activeId;
+    const ta = $('#composer textarea');
+    const caption = (ta && ta.value.trim()) || '';
+    try {
+      toast('Photo pathano hocche...');
+      const blob = await compressImage(f, 1600);
+      if (blob.size > IMAGE_MAX_BYTES) throw new Error('Image khub boro');
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const m = await sendPayload(cid, { kind: 'image', body: caption, media: bytes, mime: 'image/jpeg' });
+      if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
+      onNewMessage(m);
+    } catch (err) { toast(err.message); }
+  }
+
+  // Video: encrypted as one file. Max 25 MB (no in-browser re-encoding yet).
+  function videoDuration(file) {
+    return new Promise((resolve) => {
+      const v = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      v.preload = 'metadata';
+      v.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(Math.round(v.duration) || null); };
+      v.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      v.src = url;
+    });
+  }
+
+  async function onVideoPicked(e) {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('video/')) return toast('Shudhu video pathano jay');
+    if (f.size > VIDEO_MAX_BYTES) return toast('Video 25MB er beshi hole na. Chhoto video pathao.');
+    const cid = state.activeId;
+    const ta = $('#composer textarea');
+    const caption = (ta && ta.value.trim()) || '';
+    try {
+      toast('Video encrypt kore pathano hocche...');
+      const duration = await videoDuration(f);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const m = await sendPayload(cid, { kind: 'video', body: caption, media: bytes, mime: f.type || 'video/mp4', duration });
+      if (ta && state.activeId === cid && caption) { ta.value = ''; autoGrow(ta); state.drafts[cid] = ''; }
+      onNewMessage(m);
+    } catch (err) { toast(err.message); }
+  }
+
+  /* ----- voice recording ----- */
+  function setRecording(on) {
+    const form = $('#composer');
+    if (form) form.classList.toggle('recording', on);
+    if (!on) { const t = $('#rec-time'); if (t) t.textContent = '0:00'; }
+  }
+
+  async function startRecording(cid) {
+    if (state.rec) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Ei browser e voice record support nai');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return toast('Microphone permission din');
+    }
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+      .find((t) => MediaRecorder.isTypeSupported(t));
+    const rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+    const chunks = [];
+    const r = { rec, stream, chunks, cid, start: Date.now(), send: false, timer: null };
+
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      r.stream.getTracks().forEach((t) => t.stop());
+      clearInterval(r.timer);
+      state.rec = null;
+      setRecording(false);
+      if (!r.send) return;
+      const dur = Math.max(1, Math.round((Date.now() - r.start) / 1000));
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      if (blob.size > AUDIO_MAX_BYTES) return toast('Voice 10MB er beshi hobe na');
+      try {
+        toast('Voice pathano hocche...');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const m = await sendPayload(r.cid, { kind: 'audio', media: bytes, mime: blob.type || 'audio/webm', duration: dur });
+        onNewMessage(m);
+      } catch (e) { toast(e.message); }
+    };
+
+    rec.start(250);
+    state.rec = r;
+    r.timer = setInterval(() => {
+      const el = $('#rec-time');
+      if (el) el.textContent = fmtDur((Date.now() - r.start) / 1000);
+    }, 500);
+    setRecording(true);
+  }
+
+  // send=true -> upload & send; send=false -> discard
+  function stopRecording(send) {
+    const r = state.rec;
+    if (!r) return;
+    r.send = send;
+    if (r.rec.state !== 'inactive') r.rec.stop();
+    else { r.stream.getTracks().forEach((t) => t.stop()); state.rec = null; setRecording(false); }
+  }
+
+  function markRead() {
+    const c = activeConvo();
+    if (!c || !state.messages.length || document.visibilityState !== 'visible') return;
+    sb.from('conversation_members')
+      .update({ last_read_at: new Date().toISOString() })
+      .eq('conversation_id', c.id)
+      .eq('user_id', state.me.id)
+      .then(() => refreshConvos(), () => {});
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') markRead();
+  });
+
+  function notify(m) {
+    if (!notifSupported() || Notification.permission !== 'granted') return;
+    if (!state.me || m.senderId === state.me.id) return;
+    if (document.visibilityState === 'visible' && m.conversationId === state.activeId) return;
+    if (state.notified.has(m.id)) return;
+    state.notified.add(m.id);
+    const c = state.convos.find((x) => x.id === m.conversationId);
+    const title = c ? c.title : m.senderName;
+    let body;
+    if (m.kind === 'image') body = '📷 Photo';
+    else if (m.kind === 'audio') body = '🎤 Voice message';
+    else if (m.kind === 'video') body = '🎥 Video';
+    else body = (c && c.type === 'group' ? m.senderName + ': ' : '') + (m.body || '');
+    try {
+      const n = new Notification(title, { body, icon: '/logo.svg', tag: 'ermoto-' + m.conversationId });
+      n.onclick = () => { window.focus(); openConvo(m.conversationId); n.close(); };
+    } catch { /* ignore */ }
+  }
+
+  // Adds one new message to the end of the list without re-rendering the whole chat (smoother, keeps scroll).
+  function appendMessage(m) {
+    const list = $('#messages');
+    const c = activeConvo();
+    if (!list || !c) return renderMessageList();
+    const prev = state.messages[state.messages.length - 2] || null;
+    list.querySelector('.empty-small')?.remove();
+    if (!prev || dayKey(prev.createdAt) !== dayKey(m.createdAt)) {
+      list.append(h('div', { class: 'day' }, dayLabel(m.createdAt)));
+    }
+    const node = msgNode(m, prev, c.type === 'group');
+    node.classList.add('enter');
+    list.append(node);
+  }
+
+  function onNewMessage(m) {
+    if (m.conversationId === state.activeId && !state.messages.some((x) => x.id === m.id)) {
+      const list = $('#messages');
+      const nearBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 160 : true;
+      state.messages.push(m);
+      appendMessage(m);
+      if (list && (nearBottom || m.senderId === state.me.id)) list.scrollTop = list.scrollHeight;
+      if (m.senderId !== state.me.id) markRead();
+    }
+    notify(m);
+    refreshConvos();
+  }
+
+  async function deleteMessage(id) {
+    if (!confirm('Ei message ta delete korbe?')) return;
+    const { data, error } = await sb.rpc('delete_message', { mid: id });
+    if (error) return toast(fail(error).message);
+    if (data) sb.storage.from(BUCKET).remove([data]).catch(() => {});
+    applyDeleted(id, state.activeId);
+  }
+
+  function applyDeleted(id, cid) {
+    const m = state.messages.find((x) => x.id === id);
+    if (m) { m.deleted = true; m.body = null; m.attachment = null; }
+    if (cid === state.activeId) renderMessageList();
+    refreshConvos();
+  }
+
+  /* ================= typing ================= */
+  let typingTimer = null;
+  let typingOn = false;
+
+  function sendTyping(cid, isTyping) {
+    if (!state.chan || !state.chanReady) return;
+    state.chan.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { conversationId: cid, userId: state.me.id, displayName: state.me.displayName, isTyping },
+    });
+  }
+
+  function typingPing() {
+    const cid = state.activeId;
+    if (!cid || !state.chanReady) return;
+    if (!typingOn) { typingOn = true; sendTyping(cid, true); }
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => stopTyping(cid), 2000);
+  }
+
+  function stopTyping(cid) {
+    clearTimeout(typingTimer);
+    if (typingOn && cid) sendTyping(cid, false);
+    typingOn = false;
+  }
+
+  function onTyping({ conversationId, userId, displayName, isTyping }) {
+    if (!state.me || userId === state.me.id) return;
+    const m = state.typing.get(conversationId) || new Map();
+    const prev = m.get(userId);
+    if (prev) clearTimeout(prev.timer);
+    if (isTyping) {
+      m.set(userId, {
+        name: displayName,
+        timer: setTimeout(() => onTyping({ conversationId, userId, displayName, isTyping: false }), 4000),
+      });
+    } else {
+      m.delete(userId);
+    }
+    state.typing.set(conversationId, m);
+    if (conversationId === state.activeId) renderSubtitle();
+  }
+
+  /* ================= realtime ================= */
+  async function onRealtimeInsert(r) {
+    const id = Number(r.id);
+    if (r.conversation_id === state.activeId && state.messages.some((x) => x.id === id)) return;
+    await ensureProfiles([r.sender_id]);
+    const key = await chatKeyFor(r.conversation_id);
+    onNewMessage(await decodeMsg(r, null, key));
+  }
+
+  async function onProfileChanged(r) {
+    if (state.me && r.id === state.me.id) {
+      state.me = toProfile({ ...r, id: r.id, username: state.me.username });
+      cacheProfile(state.me);
+      refreshSide();
+    } else {
+      state.profiles.set(r.id, { displayName: r.display_name, avatar: r.avatar_url });
+    }
+    refreshConvos().then(() => renderHeader());
+  }
+
+  function connectRealtime() {
+    if (state.chan) sb.removeChannel(state.chan);
+    const conn = $('#conn');
+    const ch = sb.channel('ermoto-main', {
+      config: { presence: { key: state.me.id }, broadcast: { self: false } },
+    });
+    state.chan = ch;
+
+    ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' },
+        ({ new: r }) => onRealtimeInsert(r))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' },
+        ({ new: r }) => { if (r.deleted) applyDeleted(Number(r.id), r.conversation_id); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' },
+        () => refreshConvos())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' },
+        ({ new: r }) => onProfileChanged(r))
+      .on('broadcast', { event: 'typing' }, ({ payload }) => onTyping(payload))
+      .on('presence', { event: 'sync' }, () => {
+        state.online = new Set(Object.keys(ch.presenceState()));
+        refreshSide();
+        renderSubtitle();
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          state.chanReady = true;
+          conn.classList.add('hidden');
+          await ch.track({ online_at: new Date().toISOString() });
+          if (state.wasReady) resync();
+          state.wasReady = true;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          state.chanReady = false;
+          conn.classList.remove('hidden');
+        }
+      });
+  }
+
+  async function resync() {
+    await refreshConvos();
+    const c = activeConvo();
+    if (c) loadMessages(c.id, true);
+  }
+
+  /* ================= modal ================= */
+  function openModal(title, bodyNodes, footNodes) {
+    $('#modal-root').replaceChildren(h('div', {
+      class: 'modal-bg',
+      onclick: (e) => { if (e.target === e.currentTarget) closeModal(); },
+    }, h('div', { class: 'modal', role: 'dialog' },
+      h('div', { class: 'modal-head' }, h('b', {}, title), h('button', { class: 'icon-btn', onclick: closeModal, title: 'Bondho koro' }, '✕')),
+      h('div', { class: 'modal-body' }, bodyNodes),
+      footNodes ? h('div', { class: 'modal-foot' }, footNodes) : null)));
+  }
+  function closeModal() {
+    const root = $('#modal-root');
+    if (root) root.replaceChildren();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+  // Image helpers: return a Blob (JPEG)
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!file.type.startsWith('image/')) return reject(new Error('Shudhu image file select koro'));
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Ei image ta pora jacche na')); };
+      img.src = url;
+    });
+  }
+  function canvasBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Image process kora jacche na'))), 'image/jpeg', 0.85);
+    });
+  }
+  // shrink a phone photo so its longest side is <= maxSide
+  async function compressImage(file, maxSide = 1600) {
+    const img = await loadImage(file);
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return canvasBlob(c);
+  }
+  // square center crop for profile photos
+  async function squareAvatar(file) {
+    const img = await loadImage(file);
+    const S = 256;
+    const side = Math.min(img.width, img.height);
+    const c = document.createElement('canvas');
+    c.width = S; c.height = S;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, S, S);
+    return canvasBlob(c);
+  }
+
+  function openProfileModal() {
+    const me = state.me;
+    let avatarBlob; // undefined = unchanged, null = remove, Blob = new photo
+
+    const nameInput = h('input', { value: me.displayName, maxlength: 40, required: true });
+    const bioInput = h('textarea', { rows: 3, maxlength: 160, placeholder: 'Nijer somporke kichu likho...' });
+    bioInput.value = me.bio || '';
+    const preview = h('div', {});
+    const drawPreview = () => {
+      let src = avatarBlob === undefined ? me.avatar : (avatarBlob ? URL.createObjectURL(avatarBlob) : null);
+      preview.replaceChildren(avatarEl({ name: nameInput.value || me.displayName, avatar: src, seed: me.id }, 110));
+    };
+    const fileInput = h('input', {
+      type: 'file', accept: 'image/*', class: 'hidden',
+      onchange: async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try { avatarBlob = await squareAvatar(f); drawPreview(); } catch (err) { toast(err.message); }
+      },
+    });
+    nameInput.addEventListener('input', drawPreview);
+
+    const save = async () => {
+      const displayName = nameInput.value.trim();
+      if (!displayName || displayName.length > 40) return toast('Naam 1-40 character hote hobe');
+      const payload = { display_name: displayName, bio: bioInput.value.trim() };
+      try {
+        if (avatarBlob !== undefined) {
+          payload.avatar_url = avatarBlob ? attachUrl(await uploadBlob(avatarBlob, 'jpg')) : null;
+        }
+        const { data, error } = await sb.from('profiles').update(payload).eq('id', me.id).select().single();
+        if (error) throw fail(error);
+        state.me = toProfile(data);
+        cacheProfile(state.me);
+        closeModal();
+        refreshSide();
+        await refreshConvos();
+        renderHeader();
+        toast('Profile update hoyeche ✔');
+      } catch (e) { toast(e.message); }
+    };
+
+    openModal('Amar Profile', [
+      h('div', { class: 'profile-top' },
+        preview,
+        h('div', { class: 'avatar-actions' },
+          h('button', { type: 'button', class: 'btn', onclick: () => fileInput.click() }, 'Photo change'),
+          h('button', { type: 'button', class: 'btn ghost', onclick: () => { avatarBlob = null; drawPreview(); } }, 'Photo remove'),
+          fileInput)),
+      labelled('Display name', nameInput),
+      labelled('Bio', bioInput),
+      h('div', { class: 'muted' }, 'Username: @' + me.username + ' (ei ta change kora jay na)'),
+    ], [
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); logout(); } }, 'Logout'),
+      h('button', { class: 'btn primary', onclick: save }, 'Save'),
+    ]);
+    drawPreview();
+  }
+
+  async function openUserProfile(id) {
+    try {
+      const { data, error } = await sb.from('profiles').select('*').eq('id', id).single();
+      if (error) throw fail(error);
+      const user = toProfile(data);
+      openModal('Profile', [
+        h('div', { class: 'profile-view' },
+          avatarEl({ name: user.displayName, avatar: user.avatar, seed: user.id }, 120),
+          h('h2', {}, U(user.displayName)),
+          h('div', { class: 'muted' }, '@' + user.username),
+          h('p', { class: 'bio' }, user.bio ? U(user.bio) : T('Bio nai')),
+          h('small', { class: 'muted' }, T('Joined: {d}', { d: new Date(user.createdAt).toLocaleDateString() })),
+          h('div', { class: 'status' }, state.online.has(user.id) ? '● Online' : '○ Offline')),
+      ], user.id !== state.me.id
+        ? [h('button', { class: 'btn primary', onclick: () => startDirect(user.id) }, 'Message')]
+        : null);
+    } catch (e) { toast(e.message); }
+  }
+
+  function openGroupInfo(c) {
+    openModal(c.title, [
+      h('div', { class: 'muted', style: 'margin-bottom:8px' }, T('{n} jon member', { n: c.members.length })),
+      ...c.members.map((m) => h('div', { class: 'member-row' },
+        avatarEl({ name: m.displayName, avatar: m.avatar, seed: m.id }, 38),
+        h('div', {},
+          h('b', {}, U(m.displayName), m.id === state.me.id ? T(' (tumi)') : null),
+          h('div', { class: 'muted' }, '@' + m.username)),
+        h('span', { class: 'muted' }, state.online.has(m.id) ? '● online' : ''))),
+    ]);
+  }
+
+  function openGroupModal() {
+    const selected = new Map();
+    let lastResults = [];
+    const nameInput = h('input', { placeholder: 'jemon: Family, Office, Friends', maxlength: 50 });
+    const search = h('input', { placeholder: 'Member khuj (naam ba username)', autocomplete: 'off' });
+    const chips = h('div', { class: 'chips' });
+    const results = h('div', { class: 'results' });
+
+    const drawChips = () => chips.replaceChildren(...[...selected.values()].map((u) =>
+      h('span', { class: 'chip' }, U(u.displayName),
+        h('button', { type: 'button', title: 'Remove', onclick: () => { selected.delete(u.id); drawChips(); drawResults(lastResults); } }, '×'))));
+
+    const drawResults = (users) => {
+      lastResults = users;
+      results.replaceChildren(...(users.length
+        ? users.map((u) => h('button', {
+            type: 'button', class: 'result' + (selected.has(u.id) ? ' on' : ''),
+            onclick: () => {
+              if (selected.has(u.id)) selected.delete(u.id); else selected.set(u.id, u);
+              drawChips(); drawResults(lastResults);
+            },
+          },
+          avatarEl({ name: u.displayName, avatar: u.avatar, seed: u.id }, 34),
+          h('div', {}, h('b', {}, U(u.displayName)), h('small', {}, ' @' + u.username)),
+          h('span', { class: 'tick' }, selected.has(u.id) ? '✓' : '+')))
+        : [h('div', { class: 'empty-small' }, 'Kono user paoa jay ni')]));
+    };
+
+    let t;
+    const runSearch = async () => {
+      try { drawResults(await searchUsers(search.value.trim())); } catch (e) { toast(e.message); }
+    };
+    search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(runSearch, 250); });
+
+    const create = async () => {
+      const name = nameInput.value.trim();
+      if (!name) { toast('Group er naam din'); return; }
+      if (!selected.size) { toast('Antot 1 jon member select koro'); return; }
+      try {
+        const members = [...selected.values()];
+        const missing = members.filter((u) => !u.pubkey).map((u) => u.displayName);
+        if (missing.length) throw new Error(T('{names} ekhono secure hoy nai. Tar login kora dorkar.', { names: missing.join(', ') }));
+        if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
+        const key = await EC.newChatKey();
+        const wraps = { [state.me.id]: await EC.wrapChatKey(key, state.me.pubkey) };
+        for (const u of members) wraps[u.id] = await EC.wrapChatKey(key, u.pubkey);
+        const { data, error } = await sb.rpc('create_group_conversation', {
+          group_name: name, member_ids: members.map((u) => u.id), wraps,
+        });
+        if (error) throw fail(error);
+        chatKeys.set(data, key);
+        closeModal();
+        await loadConvos();
+        openConvo(data);
+      } catch (e) { toast(e.message); }
+    };
+
+    openModal('Notun Group', [
+      labelled('Group naam', nameInput),
+      labelled('Member', search),
+      chips,
+      results,
+    ], [h('button', { class: 'btn primary', onclick: create }, 'Group toiri koro')]);
+    runSearch();
+  }
+
+  /* ================= boot ================= */
+  async function boot() {
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return renderAuth();
+      await startApp(session.user.id);
+    } catch (e) {
+      // a broken session or missing profile: sign out and show login again
+      if (/Profile paoa|JWT|refresh/i.test(e.message || '')) {
+        await sb.auth.signOut().catch(() => {});
+        return renderAuth('login', e.message);
+      }
+      toast(e.message + ' Abar chesta hocche...');
+      setTimeout(boot, 3000);
+    }
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
+
+  window.addEventListener('unhandledrejection', (e) => {
+    if (e.reason && e.reason.message) toast(e.reason.message);
+  });
+
+  $('#conn').textContent = T('Connection nai, abar connect hocche...');
+  boot();
+})();

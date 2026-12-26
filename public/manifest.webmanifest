@@ -1,0 +1,19 @@
+{
+  "name": "ER Moto",
+  "short_name": "ER Moto",
+  "description": "Real-time chat with friends and groups",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d0a1f",
+  "theme_color": "#8b5cf6",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
