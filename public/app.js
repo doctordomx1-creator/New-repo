@@ -842,7 +842,7 @@
     else if (m.kind === 'audio') body = '🎤 Voice message';
     else body = (c && c.type === 'group' ? m.senderName + ': ' : '') + (m.body || '');
     try {
-      const n = new Notification(title, { body, icon: '/icon-192.png', tag: 'ermoto-' + m.conversationId });
+      const n = new Notification(title, { body, icon: '/logo.svg', tag: 'ermoto-' + m.conversationId });
       n.onclick = () => { window.focus(); openConvo(m.conversationId); n.close(); };
     } catch { /* ignore */ }
   }
