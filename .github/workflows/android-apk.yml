@@ -50,7 +50,8 @@ jobs:
           # Lower modern JS syntax so old system WebViews can parse the app, then minify (smaller download, faster start)
           npx esbuild public/app.js public/calls.js public/crypto.js public/i18n.js --target=chrome55 --minify --allow-overwrite --outdir=public --log-level=warning
           mkdir -p public/vendor
-          npx esbuild node_modules/@supabase/supabase-js/dist/umd/supabase.js --target=chrome55 --minify --outfile=public/vendor/supabase.js --log-level=warning
+          # Do NOT use --minify here: identifier renaming breaks the bundle at runtime ("API key is required to connect to Realtime").
+          npx esbuild node_modules/@supabase/supabase-js/dist/umd/supabase.js --target=chrome55 --minify-whitespace --minify-syntax --outfile=public/vendor/supabase.js --log-level=warning
           sed -i 's#https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js#/vendor/supabase.js#' public/index.html
           grep -q '/vendor/supabase.js' public/index.html
           if [ "$VARIANT" = "lite" ]; then
