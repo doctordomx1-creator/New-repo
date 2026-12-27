@@ -900,3 +900,10 @@ body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ea
 .status-text { font-size: 18px; white-space: pre-wrap; word-break: break-word; }
 .status-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); }
 .aud-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+
+/* ER's own animations stay on even when the phone asks to reduce motion (short and smooth) */
+@media (prefers-reduced-motion: reduce) {
+  #splash *, body.chat-open #chat-head, body.chat-open #messages, .msg-row, .react-chip, .modal, .modal-bg {
+    animation-duration: .3s !important; animation-iteration-count: 1 !important;
+  }
+}

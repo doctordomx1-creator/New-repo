@@ -2306,7 +2306,7 @@
     const body = [
       h('div', { class: 'set-title' }, T('General')),
       h('div', { class: 'set-card' },
-        settingRow('settings', 'Theme', THEMES.find((t) => t.id === currentTheme()).label, () => openThemePicker()),
+        settingRow('settings', 'Theme', currentTheme().label, () => openThemePicker()),
         settingRow('bell', 'Notifications', granted ? 'On' : 'Off', async () => {
           await enableNotifications();
           refreshSide();
