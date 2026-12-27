@@ -855,3 +855,4 @@ body { color: var(--text); }
 .react-chip.mine { background: rgba(168, 85, 247, .35); }
 .msg-row.selected .bubble { outline: 2px solid #a855f7; outline-offset: 2px; }
 .sel-count { font-weight: 600; margin-right: auto; align-self: center; }
+.head-avatar { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 50%; }
