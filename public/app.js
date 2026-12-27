@@ -41,6 +41,9 @@
     profiles: new Map(),      // userId -> {displayName, avatar}
     filter: 'all',            // chat list filter: all | unread | groups
     replyTo: null,            // message being replied to: {conversationId, payload}
+    reactions: new Map(),     // message id -> Map(userId -> emoji)
+    selectMode: false,        // multi-select for forward/delete
+    selected: new Set(),
     hidden: new Set(),        // message ids hidden on this device only
     blocked: new Set(),       // user ids I blocked
     reads: new Map(),         // userId -> last_read_at (ms) for the active chat
@@ -545,6 +548,16 @@
   function renderReplyBar() {
     const bar = $('#reply-bar');
     if (!bar) return;
+    if (state.selectMode) {
+      const picked = state.messages.filter((m) => state.selected.has(m.id));
+      bar.classList.remove('hidden');
+      bar.replaceChildren(
+        h('span', { class: 'sel-count' }, String(state.selected.size) + ' ' + T('selected')),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => openForwardPicker(picked) }, T('Forward')),
+        h('button', { class: 'btn danger', type: 'button', onclick: () => deleteSelected() }, T('Delete')),
+        h('button', { class: 'btn ghost', type: 'button', onclick: endSelect }, T('Cancel')));
+      return;
+    }
     const r = state.replyTo && state.replyTo.conversationId === state.activeId ? state.replyTo.payload : null;
     bar.classList.toggle('hidden', !r);
     bar.replaceChildren(...(r ? [
@@ -1052,6 +1065,9 @@
     saveDraft();
     state.activeId = id;
     state.replyTo = null;
+    state.selectMode = false;
+    state.selected = new Set();
+    state.reactions = new Map();
     localStorage.setItem('ermoto_active', id);
     state.messages = [];
     state.hasMore = false;
@@ -1265,7 +1281,7 @@
     const mine = m.senderId === state.me.id;
     const sameSender = !!prev && prev.senderId === m.senderId && dayKey(prev.createdAt) === dayKey(m.createdAt);
     const showName = isGroup && !mine && !sameSender;
-    return h('div', { class: 'msg-row ' + (mine ? 'mine' : 'theirs') + (sameSender ? ' grouped' : ''), 'data-id': m.id },
+    const row = h('div', { class: 'msg-row ' + (mine ? 'mine' : 'theirs') + (sameSender ? ' grouped' : '') + (state.selectMode && state.selected.has(m.id) ? ' selected' : ''), 'data-id': m.id },
       !mine ? (showName
         ? avatarEl({ name: m.senderName, avatar: m.senderAvatar, seed: m.senderId }, 30)
         : h('div', { class: 'av-spacer' })) : null,
@@ -1273,12 +1289,180 @@
         showName ? h('div', { class: 'sender' }, U(m.senderName)) : null,
         m.reply && !m.deleted ? h('div', { class: 'quote' }, h('b', {}, U(m.reply.n)), h('span', {}, U(m.reply.t))) : null,
         contentNode(m),
+        m.deleted ? null : reactionChips(m),
         h('div', { class: 'meta' },
           h('span', { class: 'time' }, fmtTime(m.createdAt)),
           mine && !m.deleted ? tickNode(m) : null,
           !m.deleted ? h('button', { class: 'act', title: T('Reply'), 'aria-label': T('Reply'), onclick: () => setReply(m) }, icon('reply', 15)) : null,
           !m.deleted ? h('button', { class: 'act', title: T('Hide for me'), 'aria-label': T('Hide for me'), onclick: () => hideMessage(m.id) }, icon('eyeoff', 15)) : null,
           mine && !m.deleted ? h('button', { class: 'act del', title: 'Delete', 'aria-label': 'Delete', onclick: () => deleteMessage(m.id) }, icon('trash', 15)) : null)));
+    bindMsgGestures(row.querySelector('.bubble'), m);
+    return row;
+  }
+
+  /* ===== Message features: reactions, swipe-to-reply, long-press menu, multi-select, forward, download ===== */
+  const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+  // Long press = actions menu (or toggle selection in select mode). Swipe right = reply.
+  function bindMsgGestures(el, m) {
+    if (!el) return;
+    let timer = null;
+    let fired = false;
+    let sx = 0;
+    let sy = 0;
+    let dx = 0;
+    const start = (x, y) => {
+      fired = false; sx = x; sy = y; dx = 0;
+      clearTimeout(timer);
+      timer = setTimeout(() => { fired = true; if (state.selectMode) toggleSelect(m.id); else openMsgActions(m); }, 500);
+    };
+    const move = (x, y) => {
+      dx = x - sx;
+      if (Math.abs(x - sx) > 10 || Math.abs(y - sy) > 10) clearTimeout(timer);
+    };
+    const end = () => {
+      clearTimeout(timer);
+      if (!fired && dx > 70 && !state.selectMode && !m.deleted) setReply(m);
+      dx = 0;
+    };
+    el.addEventListener('touchstart', (e) => start(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    el.addEventListener('touchmove', (e) => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', () => { clearTimeout(timer); dx = 0; });
+    el.addEventListener('mousedown', (e) => { if (e.button === 0) start(e.clientX, e.clientY); });
+    el.addEventListener('mouseup', () => clearTimeout(timer));
+    el.addEventListener('mouseleave', () => clearTimeout(timer));
+    el.addEventListener('click', (e) => {
+      if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; }
+      if (state.selectMode && !m.deleted) { e.preventDefault(); toggleSelect(m.id); }
+    });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(timer); if (!state.selectMode) openMsgActions(m); });
+  }
+
+  function reactionChips(m) {
+    const map = state.reactions.get(m.id);
+    if (!map || !map.size) return null;
+    const counts = new Map();
+    map.forEach((e) => counts.set(e, (counts.get(e) || 0) + 1));
+    const mineEmoji = map.get(state.me.id);
+    return h('div', { class: 'react-chips' }, ...Array.from(counts).map(([e, n]) =>
+      h('span', { class: 'react-chip' + (mineEmoji === e ? ' mine' : '') }, e + (n > 1 ? ' ' + n : ''))));
+  }
+
+  async function loadReactions(cid) {
+    const ids = state.messages.filter((m) => m.conversationId === cid).map((m) => m.id);
+    if (!ids.length) return;
+    const { data, error } = await sb.from('message_reactions').select('message_id,user_id,emoji').eq('conversation_id', cid).in('message_id', ids);
+    if (error || cid !== state.activeId) return;
+    const key = await chatKeyFor(cid);
+    const map = new Map();
+    for (const r of data || []) {
+      let e = '?';
+      try { const o = await EC.openJSON(key, r.emoji, cid); e = (o && o.e) || '?'; } catch (x) { /* keep ? */ }
+      const mid = Number(r.message_id);
+      if (!map.has(mid)) map.set(mid, new Map());
+      map.get(mid).set(r.user_id, e);
+    }
+    state.reactions = map;
+    renderMessageList();
+  }
+
+  async function toggleReaction(m, emoji) {
+    const cid = m.conversationId;
+    const key = await chatKeyFor(cid);
+    if (!key) return showErr(new Error(LEGACY_CHAT));
+    const map = state.reactions.get(m.id);
+    const mine = map && map.get(state.me.id);
+    let res;
+    if (mine === emoji) {
+      res = await sb.from('message_reactions').delete().eq('message_id', m.id).eq('user_id', state.me.id);
+    } else {
+      const sealed = await EC.sealJSON(key, { e: emoji }, cid);
+      res = await sb.from('message_reactions').upsert({ message_id: m.id, conversation_id: cid, user_id: state.me.id, emoji: sealed });
+    }
+    if (res.error) return showErr(fail(res.error));
+    await loadReactions(cid);
+  }
+
+  function openMsgActions(m) {
+    if (m.deleted) return;
+    const mine = m.senderId === state.me.id;
+    const emojiRow = h('div', { class: 'react-row' }, ...REACTIONS.map((e) =>
+      h('button', { class: 'react-btn', onclick: () => { closeModal(); toggleReaction(m, e); } }, e)));
+    const foot = [
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); setReply(m); } }, T('Reply')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); openForwardPicker([m]); } }, T('Forward')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); startSelect(m.id); } }, T('Select')),
+    ];
+    if (m.attachment && (m.kind === 'image' || m.kind === 'video' || m.kind === 'file')) {
+      foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); downloadMedia(m); } }, T('Download')));
+    }
+    if (mine) foot.push(h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteMessage(m.id); } }, T('Delete')));
+    openModal('Message', [emojiRow], foot);
+  }
+
+  function downloadMedia(m) {
+    const a = document.createElement('a');
+    a.href = m.attachment;
+    a.download = m.fileName || (m.kind + '-' + m.id + (m.kind === 'image' ? '.jpg' : ''));
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function startSelect(id) {
+    state.selectMode = true;
+    state.selected = new Set([id]);
+    renderReplyBar();
+    renderMessageList();
+  }
+  function toggleSelect(id) {
+    if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+    renderReplyBar();
+    renderMessageList();
+  }
+  function endSelect() {
+    state.selectMode = false;
+    state.selected = new Set();
+    renderReplyBar();
+    renderMessageList();
+  }
+
+  async function deleteSelected() {
+    const mine = state.messages.filter((m) => state.selected.has(m.id) && m.senderId === state.me.id && !m.deleted);
+    if (!mine.length) return toast(T('Shudhu nijer message delete kora jay'));
+    if (!confirm(T('{n}ta message delete korbe?', { n: mine.length }))) return;
+    for (const m of mine) {
+      const { data, error } = await sb.rpc('delete_message', { mid: m.id });
+      if (error) { showErr(fail(error)); continue; }
+      if (data) await removeObject(data);
+      applyDeleted(m.id, state.activeId);
+    }
+    endSelect();
+  }
+
+  function openForwardPicker(msgs) {
+    const texts = msgs.filter((m) => m.kind === 'text' && !m.deleted);
+    const skipped = msgs.length - texts.length;
+    const rows = state.convos.filter((c) => !isChatHidden(c)).map((c) =>
+      h('button', { class: 'convo', onclick: () => forwardTo(c.id, texts) },
+        avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 40),
+        h('div', { class: 'convo-text' }, h('b', { class: 'name' }, U(c.title)))));
+    openModal('Forward to', [
+      skipped ? h('p', { class: 'muted' }, T('Media forward ekhono ashe nai. Shudhu text message forward hobe.')) : null,
+      ...rows,
+    ], [h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel'))]);
+  }
+
+  async function forwardTo(cid, texts) {
+    closeModal();
+    if (!texts.length) return toast(T('Forward korar moto text message nei'));
+    try {
+      for (const m of texts) await sendPayload(cid, { kind: 'text', body: m.body });
+      toast(T('Forward hoyeche'));
+      if (cid === state.activeId) await loadMessages(cid, true);
+    } catch (e) { showErr(e); }
+    if (state.selectMode) endSelect();
   }
 
   async function fetchMessages(cid, before) {
@@ -1313,6 +1497,7 @@
       state.messages = mergeMessages(state.messages, data.messages);
       state.hasMore = data.hasMore;
       renderMessageList();
+      loadReactions(cid).catch(() => {});
       if (list) list.scrollTop = initial ? list.scrollHeight : list.scrollHeight - prevHeight;
       if (initial) markRead();
     } catch (e) {
@@ -2414,6 +2599,7 @@
   function startUpdateWatch() {
     if (window.__erUpdateWatch) return;
     window.__erUpdateWatch = true;
+    setInterval(() => { if (state.activeId && document.visibilityState === 'visible') loadReactions(state.activeId).catch(() => {}); }, 15000);
     setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 15 * 60 * 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheck > 5 * 60 * 1000) checkForUpdate();
