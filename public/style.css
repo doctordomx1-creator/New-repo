@@ -846,3 +846,12 @@ body { color: var(--text); }
 /* avatars must stay round inside flex rows (member lists, pickers) */
 .avatar { flex: 0 0 auto !important; aspect-ratio: 1 / 1; border-radius: 50%; overflow: hidden; }
 .member-row > .avatar { flex: 0 0 auto !important; }
+/* ===== message features: reactions, selection ===== */
+.react-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 6px 0 10px; }
+.react-btn { font-size: 26px; background: transparent; border: 0; padding: 6px; border-radius: 50%; cursor: pointer; }
+.react-btn:active { transform: scale(1.2); }
+.react-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.react-chip { background: rgba(127, 127, 160, .18); border-radius: 12px; padding: 1px 7px; font-size: 13px; }
+.react-chip.mine { background: rgba(168, 85, 247, .35); }
+.msg-row.selected .bubble { outline: 2px solid #a855f7; outline-offset: 2px; }
+.sel-count { font-weight: 600; margin-right: auto; align-self: center; }
