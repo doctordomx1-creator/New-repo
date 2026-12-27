@@ -42,6 +42,7 @@
     filter: 'all',            // chat list filter: all | unread | groups
     replyTo: null,            // message being replied to: {conversationId, payload}
     reactions: new Map(),     // message id -> Map(userId -> emoji)
+    statuses: [],             // visible statuses (decrypted): {id, userId, name, avatar, text, createdAt, mine}
     selectMode: false,        // multi-select for forward/delete
     selected: new Set(),
     hidden: new Set(),        // message ids hidden on this device only
@@ -511,6 +512,7 @@
     startLastSeenHeartbeat();
     checkForUpdate();
     startUpdateWatch();
+    loadStatuses().catch(() => {});
     window.ERCalls.init({
       sb,
       EC,
@@ -916,6 +918,7 @@
       (!q || c.title.toLowerCase().includes(q)));
     const nodes = [];
     if (!q) {
+      nodes.push(statusStrip());
       // story strip: recent direct contacts, green ring when online
       const recent = state.convos.filter((c) => c.type === 'direct' && !isChatHidden(c)).slice(0, 8);
       if (recent.length) {
@@ -2154,6 +2157,113 @@
       h('span', { class: 'set-val' }, value));
   }
 
+  /* ===== Status (24h). Text is sealed with a random key; that key is wrapped per viewer. ===== */
+  async function loadStatuses() {
+    if (!state.me || !myPriv) return;
+    const { data, error } = await sb.from('statuses').select('id,user_id,body,created_at')
+      .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(200);
+    if (error || !data) return;
+    const ids = data.map((r) => r.id);
+    let grants = [];
+    if (ids.length) {
+      const g = await sb.from('status_grants').select('status_id,wrap').eq('viewer_id', state.me.id).in('status_id', ids);
+      grants = g.data || [];
+    }
+    const wrapOf = new Map(grants.map((g) => [g.status_id, g.wrap]));
+    const uids = Array.from(new Set(data.map((r) => r.user_id)));
+    let profs = [];
+    if (uids.length) profs = (await sb.from('profiles').select('id,display_name,avatar_url').in('id', uids)).data || [];
+    const pmap = new Map(profs.map((p) => [p.id, p]));
+    const out = [];
+    for (const r of data) {
+      const wrap = wrapOf.get(r.id);
+      if (!wrap) continue;
+      let text = '';
+      try {
+        const k = await EC.unwrapChatKey(wrap, myPriv);
+        const o = await EC.openJSON(k, r.body, 'status');
+        text = (o && o.t) || '';
+      } catch (e) { continue; }
+      const p = pmap.get(r.user_id) || {};
+      out.push({ id: r.id, userId: r.user_id, name: p.display_name || '?', avatar: p.avatar_url || null, text, createdAt: r.created_at, mine: r.user_id === state.me.id });
+    }
+    state.statuses = out;
+    refreshSide();
+  }
+
+  function statusStrip() {
+    const mine = state.statuses.filter((x) => x.mine);
+    const byUser = new Map();
+    state.statuses.filter((x) => !x.mine).forEach((x) => { if (!byUser.has(x.userId)) byUser.set(x.userId, x); });
+    return h('div', { class: 'status-strip' },
+      h('button', { class: 'status-item', type: 'button', onclick: () => (mine.length ? openStatusViewer(state.me.id) : openStatusComposer()) },
+        h('span', { class: 'status-ring add' }, avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 54),
+          h('span', { class: 'status-plus' }, '+')),
+        h('small', {}, T('My status'))),
+      ...Array.from(byUser.values()).map((x) => h('button', { class: 'status-item', type: 'button', onclick: () => openStatusViewer(x.userId) },
+        h('span', { class: 'status-ring' }, avatarEl({ name: x.name, avatar: x.avatar, seed: x.userId }, 54)),
+        h('small', {}, U(x.name)))));
+  }
+
+  function openStatusViewer(userId) {
+    const list = state.statuses.filter((x) => x.userId === userId);
+    if (!list.length) return openStatusComposer();
+    const mine = userId === state.me.id;
+    const cards = list.map((x) => h('div', { class: 'status-card' },
+      h('div', { class: 'status-text' }, U(x.text)),
+      h('div', { class: 'status-meta' }, h('small', {}, fmtTime(x.createdAt)),
+        mine ? h('button', { class: 'btn danger', type: 'button', onclick: () => deleteStatus(x.id) }, T('Delete')) : null)));
+    openModal(mine ? 'My status' : list[0].name, cards,
+      mine ? [h('button', { class: 'btn primary', type: 'button', onclick: () => { closeModal(); openStatusComposer(); } }, T('New status'))] : null);
+  }
+
+  function openStatusComposer() {
+    const ta = h('textarea', { rows: 4, maxlength: 500, placeholder: T('Ki bhabchho? (24 ghonta thakbe)') });
+    const boxes = state.convos.filter((c) => c.type === 'direct' && !isChatHidden(c)).map((c) => {
+      const cb = h('input', { type: 'checkbox', checked: true, 'data-uid': c.otherUserId });
+      return h('label', { class: 'aud-row' }, cb, h('span', {}, U(c.title)));
+    });
+    openModal('New status', [
+      ta,
+      h('p', { class: 'muted' }, T('Ke dekhte parbe (untick korle oi jon dekhte parbe na):')),
+      ...(boxes.length ? boxes : [h('p', { class: 'muted' }, T('Ekhono kono contact nei. Shudhu tumi dekhte parbe.'))]),
+    ], [
+      h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, T('Cancel')),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const text = ta.value.trim();
+        if (!text) return toast(T('Kichu likho'));
+        const aud = boxes.length ? Array.from(document.querySelectorAll('input[data-uid]')).filter((x) => x.checked).map((x) => x.getAttribute('data-uid')) : [];
+        closeModal();
+        try { await postStatus(text, aud); toast(T('Status upload hoyeche')); } catch (e) { showErr(e); }
+      } }, T('Post')),
+    ]);
+  }
+
+  async function postStatus(text, audienceIds) {
+    const statusKey = await EC.newChatKey();
+    const body = await EC.sealJSON(statusKey, { t: text }, 'status');
+    const { data, error } = await sb.from('statuses').insert({ user_id: state.me.id, body }).select('id').single();
+    if (error) throw fail(error);
+    const ids = Array.from(new Set([state.me.id].concat(audienceIds)));
+    const { data: profs } = await sb.from('profiles').select('id,pubkey').in('id', ids);
+    const rows = [];
+    for (const p of profs || []) {
+      if (!p.pubkey) continue;
+      rows.push({ status_id: data.id, viewer_id: p.id, wrap: await EC.wrapChatKey(statusKey, p.pubkey) });
+    }
+    const { error: gErr } = await sb.from('status_grants').insert(rows);
+    if (gErr) { await sb.from('statuses').delete().eq('id', data.id); throw fail(gErr); }
+    await loadStatuses();
+  }
+
+  async function deleteStatus(id) {
+    if (!confirm(T('Ei status delete korbe?'))) return;
+    const { error } = await sb.from('statuses').delete().eq('id', id);
+    if (error) return showErr(fail(error));
+    closeModal();
+    await loadStatuses();
+  }
+
   /* ===== Themes ===== */
   const THEMES = [
     { id: 'default', label: 'ER Purple' },
@@ -2626,6 +2736,7 @@
     if (window.__erUpdateWatch) return;
     window.__erUpdateWatch = true;
     setInterval(() => { if (state.activeId && document.visibilityState === 'visible') loadReactions(state.activeId).catch(() => {}); }, 15000);
+    setInterval(() => { if (document.visibilityState === 'visible') loadStatuses().catch(() => {}); }, 60000);
     setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 15 * 60 * 1000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheck > 5 * 60 * 1000) checkForUpdate();
