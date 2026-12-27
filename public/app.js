@@ -2154,6 +2154,32 @@
       h('span', { class: 'set-val' }, value));
   }
 
+  /* ===== Themes ===== */
+  const THEMES = [
+    { id: 'default', label: 'ER Purple' },
+    { id: 'love', label: 'Sweet Love' },
+    { id: 'sunset', label: 'Sunset' },
+    { id: 'mint', label: 'Mint Fresh' },
+    { id: 'ocean', label: 'Ocean' },
+    { id: 'night', label: 'Midnight' },
+  ];
+  function currentTheme() {
+    const t = localStorage.getItem('ermoto_theme');
+    return THEMES.find((x) => x.id === t) ? THEMES.find((x) => x.id === t) : THEMES[0];
+  }
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', currentTheme().id);
+  }
+  function openThemePicker() {
+    const cur = currentTheme().id;
+    const cards = THEMES.map((t) => h('button', {
+      class: 'theme-card t-' + t.id + (cur === t.id ? ' on' : ''),
+      onclick: () => { localStorage.setItem('ermoto_theme', t.id); applyTheme(); closeModal(); openSettingsModal(); },
+    }, h('span', { class: 'theme-swatch' }), h('b', {}, T(t.label))));
+    openModal('Theme', [h('p', { class: 'muted' }, T('Ekta theme bachai koro. Ei device-e save hobe.')), h('div', { class: 'theme-grid' }, ...cards)],
+      [h('button', { class: 'btn ghost', onclick: () => { closeModal(); openSettingsModal(); } }, T('Back'))]);
+  }
+
   function openSettingsModal() {
     const granted = notificationsOn();
     const cfg = getLockCfg();
@@ -2163,6 +2189,7 @@
     const body = [
       h('div', { class: 'set-title' }, T('General')),
       h('div', { class: 'set-card' },
+        settingRow('settings', 'Theme', THEMES.find((t) => t.id === currentTheme()).label, () => openThemePicker()),
         settingRow('bell', 'Notifications', granted ? 'On' : 'Off', async () => {
           await enableNotifications();
           refreshSide();
@@ -2614,6 +2641,8 @@
     ]);
   }
 
+  applyTheme();
+  setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.classList.add('gone'); }, 1100);
   $('#conn').textContent = T('Connection nai, abar connect hocche...');
   boot();
 })();
