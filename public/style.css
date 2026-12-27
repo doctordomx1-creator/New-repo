@@ -856,3 +856,35 @@ body { color: var(--text); }
 .msg-row.selected .bubble { outline: 2px solid #a855f7; outline-offset: 2px; }
 .sel-count { font-weight: 600; margin-right: auto; align-self: center; }
 .head-avatar { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 50%; }
+
+/* ===== Themes (html[data-theme]) ===== */
+html[data-theme="love"] { --bg: #1f0a18; --bg-glow: rgba(244, 114, 182, .16); --side: #2a1024; --panel: #3a1630; --panel2: #2c1027; --hover: #4a1e3f; --accent: #f472b6; --accent-2: #fb7185; --grad: linear-gradient(135deg, #f472b6, #fb7185); --bubble-me: linear-gradient(135deg, #f472b6, #e11d74); --bubble-them: #3a1a33; --border: #5a2a4e; }
+html[data-theme="sunset"] { --bg: #1d1020; --bg-glow: rgba(251, 146, 60, .14); --side: #2a1626; --panel: #3a1d2c; --panel2: #2a1424; --hover: #4a2536; --accent: #fb923c; --accent-2: #f43f5e; --grad: linear-gradient(135deg, #fb923c, #f43f5e); --bubble-me: linear-gradient(135deg, #fb923c, #ef4444); --bubble-them: #3a2030; --border: #5a3045; }
+html[data-theme="mint"] { --bg: #06191a; --bg-glow: rgba(45, 212, 191, .12); --side: #0b2526; --panel: #113436; --panel2: #0c2829; --hover: #174446; --accent: #2dd4bf; --accent-2: #38bdf8; --grad: linear-gradient(135deg, #2dd4bf, #38bdf8); --bubble-me: linear-gradient(135deg, #14b8a6, #0ea5e9); --bubble-them: #123335; --border: #1d4e50; }
+html[data-theme="ocean"] { --bg: #06122a; --bg-glow: rgba(56, 189, 248, .12); --side: #0a1b3d; --panel: #112753; --panel2: #0b1c40; --hover: #193666; --accent: #38bdf8; --accent-2: #6366f1; --grad: linear-gradient(135deg, #38bdf8, #6366f1); --bubble-me: linear-gradient(135deg, #0ea5e9, #6366f1); --bubble-them: #13244d; --border: #1f3d72; }
+html[data-theme="night"] { --bg: #000000; --bg-glow: rgba(255, 255, 255, .03); --side: #0a0a0a; --panel: #141414; --panel2: #0c0c0c; --hover: #1e1e1e; --accent: #a3a3a3; --accent-2: #e5e5e5; --grad: linear-gradient(135deg, #525252, #a3a3a3); --bubble-me: linear-gradient(135deg, #3f3f46, #27272a); --bubble-them: #171717; --border: #262626; }
+
+.theme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.theme-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border-radius: 14px; border: 2px solid transparent; background: var(--panel2); cursor: pointer; }
+.theme-card.on { border-color: var(--accent); }
+.theme-swatch { width: 100%; height: 40px; border-radius: 10px; background: var(--grad); }
+.theme-card.t-love .theme-swatch { background: linear-gradient(135deg, #f472b6, #fb7185); }
+.theme-card.t-sunset .theme-swatch { background: linear-gradient(135deg, #fb923c, #f43f5e); }
+.theme-card.t-mint .theme-swatch { background: linear-gradient(135deg, #2dd4bf, #38bdf8); }
+.theme-card.t-ocean .theme-swatch { background: linear-gradient(135deg, #38bdf8, #6366f1); }
+.theme-card.t-night .theme-swatch { background: linear-gradient(135deg, #171717, #525252); }
+
+/* ===== Splash (app open) ===== */
+#splash { position: fixed; inset: 0; z-index: 999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: linear-gradient(160deg, #3b1d6e, #0d0a1f); transition: opacity .35s ease, visibility .35s; }
+#splash.gone { opacity: 0; visibility: hidden; }
+.splash-logo { width: 96px; height: 96px; border-radius: 24px; background: linear-gradient(135deg, #8b5cf6, #ec4899); color: #fff; font-size: 38px; font-weight: 800; display: grid; place-items: center; animation: splash-pop .6s ease both; }
+.splash-name { color: #f1efff; font-size: 22px; font-weight: 700; animation: splash-up .6s .15s ease both; }
+@keyframes splash-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes splash-up { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ===== Chat open animation (transform + opacity only: cheap on old phones) ===== */
+body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ease both; }
+@keyframes chat-in { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+.msg-row { animation: msg-in .22s ease both; }
+@keyframes msg-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+.react-chip { animation: pop-in .25s ease both; }
