@@ -12,6 +12,17 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/lite.css" />
+  <script>
+    // Splash: hide after a short moment. If the app still has not started after 12 s, show a retry message.
+    setTimeout(function () { var sp = document.getElementById('splash'); if (sp) sp.classList.add('gone'); }, 1500);
+    setTimeout(function () {
+      if (window.__erReady) return;
+      var box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0d0a1f;color:#f1efff;font-family:sans-serif;text-align:center;padding:24px';
+      box.innerHTML = '<div style="font-size:18px">ER Moto load hote deri hocche</div><div style="color:#9b93c4">Internet check kore abar chesta koro.</div><button onclick="location.reload()" style="padding:10px 22px;border:0;border-radius:12px;background:#8b5cf6;color:#fff;font-size:16px">Abar chesta koro</button>';
+      document.body.appendChild(box);
+    }, 12000);
+  </script>
   <script src="/lite-config.js"></script>
   <script src="/build-config.js"></script>
   <script>

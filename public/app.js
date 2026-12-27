@@ -3,8 +3,15 @@
 
   /* ================= supabase ================= */
   const cfg = window.ER_CONFIG || {};
+  // Some WebViews can resolve fetch() with an empty value; turn that into a clear error instead of a crash.
+  const safeFetch = async (input, init) => {
+    const res = await window.fetch(input, init);
+    if (!res) throw new Error('Server theke response paoa jay ni. Internet check koro.');
+    return res;
+  };
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    global: { fetch: safeFetch },
   });
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
@@ -2753,7 +2760,7 @@
   }
 
   applyTheme();
-  setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.classList.add('gone'); }, 1100);
+  window.__erReady = true;
   $('#conn').textContent = T('Connection nai, abar connect hocche...');
   boot();
 })();
