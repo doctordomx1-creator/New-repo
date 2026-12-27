@@ -142,7 +142,7 @@ jobs:
           if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then echo "No SUPABASE_SERVICE_ROLE_KEY secret: version.json not uploaded"; exit 0; fi
           N=${{ github.run_number }}
           SB=https://chfoborxndbpikqjykpf.supabase.co/storage/v1/object/public/downloads
-          printf '{"full":{"build":%s,"version":"%s","url":"%s/er-moto-%s.apk"},"lite":{"build":%s,"version":"%s","url":"%s/er-moto-lite-%s.apk"}}\n' "$N" "$N" "$SB" "$N" "$N" "$N" "$SB" "$N" > version.json
+          printf '{"lite":{"build":%s,"version":"%s","url":"%s/er-moto-lite-%s.apk"}}\n' "$N" "$N" "$SB" "$N" > version.json
           cat version.json
           curl -sS --fail -X POST "https://chfoborxndbpikqjykpf.supabase.co/storage/v1/object/downloads/version.json" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
