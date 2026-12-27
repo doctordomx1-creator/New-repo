@@ -2,7 +2,11 @@
   'use strict';
 
   /* ================= supabase ================= */
-  const cfg = window.ER_CONFIG || {};
+  // Public (publishable) settings. Same values as config.js; the fallback keeps the app working if config.js fails to load.
+  const cfg = Object.assign({
+    SUPABASE_URL: 'https://chfoborxndbpikqjykpf.supabase.co',
+    SUPABASE_KEY: 'sb_publishable_yARq1A8ErFFwxUIdmpIvzg_z7pQ-RAz',
+  }, window.ER_CONFIG || {});
   // Some WebViews can resolve fetch() with an empty value; turn that into a clear error instead of a crash.
   const safeFetch = async (input, init) => {
     const res = await window.fetch(input, init);
@@ -12,6 +16,7 @@
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     global: { fetch: safeFetch },
+    realtime: { params: { apikey: cfg.SUPABASE_KEY } },
   });
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
