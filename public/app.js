@@ -1173,7 +1173,10 @@
     if (!head || !c) return;
     const items = [
       h('button', { class: 'back-btn', title: 'Back', 'aria-label': 'Back', onclick: closeChat }, icon('back', 22)),
-      avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 42),
+      h('button', {
+        class: 'head-avatar', type: 'button', title: T('Profile dekho'),
+        onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
+      }, avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 42)),
       h('div', {
         class: 'chat-title',
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
@@ -1511,12 +1514,8 @@
     if (state.hasMore && !state.loadingOlder && state.activeId) loadMessages(state.activeId, false);
   }
 
-  function onComposerKey(e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      $('#composer').requestSubmit();
-    }
-  }
+  // Enter inserts a new line (like WhatsApp). Messages are sent with the send button only.
+  function onComposerKey() { /* newline is the default */ }
 
   function autoGrow(ta) {
     ta.style.height = 'auto';
