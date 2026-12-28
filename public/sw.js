@@ -1,6 +1,6 @@
 // ER Moto service worker: caches the app shell so it opens fast and can be installed.
 // API, realtime (socket.io) and uploaded files are never cached.
-const CACHE = 'ermoto-shell-v43';
+const CACHE = 'ermoto-shell-v44';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/crypto.js', '/calls.js', '/i18n.js', '/config.js', '/native-config.js', '/logo.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

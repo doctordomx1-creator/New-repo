@@ -950,3 +950,9 @@ body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ea
 
 /* edited marker on a message */
 .edited-tag { font-size: 11px; opacity: .7; margin-right: 4px; font-style: italic; }
+
+/* wallpaper picker */
+.wall-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.wall-choice { height: 84px; border-radius: 16px; border: 2px solid rgba(255, 255, 255, .9); display: flex; align-items: flex-end; justify-content: center; padding: 6px; box-shadow: 0 2px 8px rgba(15, 23, 42, .08); }
+.wall-choice.on { border-color: #8b5cf6; }
+.wall-choice span { background: rgba(255, 255, 255, .85); color: #1d2330; font-size: 12px; border-radius: 8px; padding: 2px 8px; }

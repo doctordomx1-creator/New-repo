@@ -36,6 +36,7 @@
     convos: [],
     hiddenChats: {},          // convo id -> time it was hidden on this device
     archived: {},             // convo id -> true, kept out of the main list (this device only)
+    wallpapers: {},           // convo id -> wallpaper key (this device only)
     activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
@@ -518,6 +519,7 @@
     state.hidden = new Set(JSON.parse(localStorage.getItem('ermoto_hidden:' + uid) || '[]'));
     state.hiddenChats = JSON.parse(localStorage.getItem('ermoto_hidden_chats:' + uid) || '{}');
     state.archived = JSON.parse(localStorage.getItem('ermoto_archived:' + uid) || '{}');
+    state.wallpapers = JSON.parse(localStorage.getItem('ermoto_wall:' + uid) || '{}');
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
     initNativePush().catch(() => {});
@@ -1228,10 +1230,45 @@
     if (el && c) el.textContent = subtitleText(c);
   }
 
+  // Chat wallpapers: soft gradients, chosen per chat and saved on this device.
+  const WALLPAPERS = {
+    default: { name: 'Default', css: '' },
+    mint: { name: 'Mint', css: 'linear-gradient(170deg, #d1fae5, #cffafe)' },
+    sky: { name: 'Sky', css: 'linear-gradient(170deg, #dbeafe, #e0e7ff)' },
+    peach: { name: 'Peach', css: 'linear-gradient(170deg, #ffedd5, #fce7f3)' },
+    lavender: { name: 'Lavender', css: 'linear-gradient(170deg, #ede9fe, #fae8ff)' },
+    slate: { name: 'Slate', css: 'linear-gradient(170deg, #e2e8f0, #f1f5f9)' },
+  };
+  function applyWallpaper(cid) {
+    const list = $('#messages');
+    if (!list) return;
+    const w = WALLPAPERS[state.wallpapers[cid]];
+    list.style.background = w && w.css ? w.css : '';
+  }
+  function openWallpaperPicker(c) {
+    const cur = state.wallpapers[c.id] || 'default';
+    const choices = Object.keys(WALLPAPERS).map((k) => h('button', {
+      class: 'wall-choice' + (cur === k ? ' on' : ''), type: 'button',
+      style: 'background:' + (WALLPAPERS[k].css || 'rgba(255,255,255,.7)'),
+      title: WALLPAPERS[k].name, 'aria-label': WALLPAPERS[k].name,
+      onclick: () => {
+        if (k === 'default') delete state.wallpapers[c.id]; else state.wallpapers[c.id] = k;
+        localStorage.setItem('ermoto_wall:' + state.me.id, JSON.stringify(state.wallpapers));
+        applyWallpaper(c.id);
+        closeModal();
+        toast(T('Wallpaper set ✔'));
+      },
+    }, h('span', {}, WALLPAPERS[k].name)));
+    openModal('Wallpaper', [h('div', { class: 'wall-grid' }, ...choices)], [
+      h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
+    ]);
+  }
+
   function renderMessageList() {
     const list = $('#messages');
     const c = activeConvo();
     if (!list || !c) return;
+    applyWallpaper(c.id);
     const isGroup = c.type === 'group';
     const nodes = [];
     if (state.hasMore) nodes.push(h('button', { class: 'load-more', onclick: () => loadOlder() }, T('Aro purono message dekho')));
@@ -1647,6 +1684,7 @@
     ];
     const foot = [
       h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); openWallpaperPicker(c); } }, T('Wallpaper')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleArchive(c.id); } }, T(isArchived(c) ? 'Unarchive' : 'Archive')),
       isGroup
         ? h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteChat(c.id); } }, T('Group delete'))
