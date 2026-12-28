@@ -35,6 +35,7 @@
     me: null,                 // my profile: {id, username, displayName, bio, avatar, createdAt}
     convos: [],
     hiddenChats: {},          // convo id -> time it was hidden on this device
+    archived: {},             // convo id -> true, kept out of the main list (this device only)
     activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
@@ -331,6 +332,7 @@
       fileName: u.fileName || null,
       fileSize: u.fileSize || null,
       deleted: !!r.deleted,
+      edited: !!r.edited_at,
       locked: u.locked,
       createdAt: r.created_at,
     };
@@ -515,6 +517,7 @@
     await ensureIdentity(uid);
     state.hidden = new Set(JSON.parse(localStorage.getItem('ermoto_hidden:' + uid) || '[]'));
     state.hiddenChats = JSON.parse(localStorage.getItem('ermoto_hidden_chats:' + uid) || '{}');
+    state.archived = JSON.parse(localStorage.getItem('ermoto_archived:' + uid) || '{}');
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
     initNativePush().catch(() => {});
@@ -926,7 +929,8 @@
     const f = state.filter;
     const filtered = state.convos.filter((c) =>
       !isChatHidden(c) &&
-      (f === 'all' || (f === 'unread' && c.unread > 0) || (f === 'groups' && c.type !== 'direct')) &&
+      (f === 'archived' ? isArchived(c) : !isArchived(c)) &&
+      (f === 'all' || f === 'archived' || (f === 'unread' && c.unread > 0) || (f === 'groups' && c.type !== 'direct')) &&
       (!q || c.title.toLowerCase().includes(q)));
     const nodes = [];
     if (!q) {
@@ -941,7 +945,7 @@
         h('small', {}, U(c.title))))));
       }
       nodes.push(h('div', { class: 'fchips' },
-        ...[['all', 'All'], ['unread', 'Unread'], ['groups', 'Groups']].map(([k, label]) =>
+        ...[['all', 'All'], ['unread', 'Unread'], ['groups', 'Groups'], ['archived', 'Archived']].map(([k, label]) =>
           h('button', { class: 'fchip' + (f === k ? ' on' : ''), onclick: () => { state.filter = k; refreshSide(); } }, T(label)))));
     }
     if (q) {
@@ -1309,6 +1313,7 @@
         contentNode(m),
         m.deleted ? null : reactionChips(m),
         h('div', { class: 'meta' },
+          m.edited && !m.deleted ? h('span', { class: 'edited-tag' }, T('edited')) : null,
           h('span', { class: 'time' }, fmtTime(m.createdAt)),
           mine && !m.deleted ? tickNode(m) : null,
           !m.deleted ? h('button', { class: 'act', title: T('Reply'), 'aria-label': T('Reply'), onclick: () => setReply(m) }, icon('reply', 15)) : null,
@@ -1415,8 +1420,37 @@
     if (m.attachment && (m.kind === 'image' || m.kind === 'video' || m.kind === 'file')) {
       foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); downloadMedia(m); } }, T('Download')));
     }
+    if (mine && m.kind === 'text') foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); openEditModal(m); } }, T('Edit')));
     if (mine) foot.push(h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteMessage(m.id); } }, T('Delete')));
     openModal('Message', [emojiRow], foot, 'glass');
+  }
+
+  // Edit my own text message (kept encrypted; the server only accepts ciphertext via edit_message).
+  function openEditModal(m) {
+    const box = h('textarea', { rows: 4, maxlength: 2000 });
+    box.value = m.body || '';
+    const save = async () => {
+      const text = box.value.trim();
+      if (!text) return toast(T('Message khali rakha jabe na'));
+      if (text === (m.body || '')) return closeModal();
+      try {
+        const key = await chatKeyFor(m.conversationId);
+        if (!key) throw new Error(LEGACY_CHAT);
+        const sealed = await EC.sealJSON(key, { t: 'text', b: text }, m.conversationId);
+        const { error } = await sb.rpc('edit_message', { mid: m.id, new_body: sealed });
+        if (error) throw fail(error);
+        const i = state.messages.findIndex((x) => x.id === m.id);
+        if (i >= 0) state.messages[i] = { ...state.messages[i], body: text, edited: true };
+        closeModal();
+        renderMessageList();
+        toast(T('Message edited ✔'));
+      } catch (e) { toast(e.message); }
+    };
+    openModal('Edit message', [box], [
+      h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
+      h('button', { class: 'btn primary', onclick: save }, T('Save')),
+    ]);
+    setTimeout(() => box.focus(), 50);
   }
 
   function downloadMedia(m) {
@@ -1485,7 +1519,7 @@
 
   async function fetchMessages(cid, before) {
     let q = sb.from('messages')
-      .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at,sender:profiles!sender_id(display_name,avatar_url)')
+      .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at,edited_at,sender:profiles!sender_id(display_name,avatar_url)')
       .eq('conversation_id', cid)
       .order('id', { ascending: false })
       .limit(41);
@@ -1613,6 +1647,7 @@
     ];
     const foot = [
       h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleArchive(c.id); } }, T(isArchived(c) ? 'Unarchive' : 'Archive')),
       isGroup
         ? h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteChat(c.id); } }, T('Group delete'))
         : h('button', { class: 'btn danger', onclick: () => { closeModal(); hideChat(c.id); } }, T('Chat delete')),
@@ -1628,6 +1663,13 @@
     refreshSide();
     toast(T('Chat mucha hoyeche'));
   }
+  function isArchived(c) { return !!state.archived[c.id]; }
+  function toggleArchive(cid) {
+    if (state.archived[cid]) delete state.archived[cid]; else state.archived[cid] = true;
+    localStorage.setItem('ermoto_archived:' + state.me.id, JSON.stringify(state.archived));
+    refreshSide();
+  }
+
   function isChatHidden(c) {
     const ts = state.hiddenChats[c.id];
     if (!ts) return false;
@@ -1910,6 +1952,22 @@
     return false;
   }
 
+  // Someone (me on another device, or the sender) edited a message: fetch and decrypt it again.
+  async function reloadEdited(id, cid) {
+    try {
+      const key = await chatKeyFor(cid);
+      const { data, error } = await sb.from('messages')
+        .select('id,conversation_id,sender_id,kind,body,attachment_path,duration,deleted,created_at,edited_at')
+        .eq('id', id).single();
+      if (error || !data || !key) return;
+      const fresh = await decodeMsg(data, null, key);
+      const i = state.messages.findIndex((x) => x.id === id);
+      if (i >= 0) state.messages[i] = { ...state.messages[i], body: fresh.body, edited: true };
+      if (cid === state.activeId) renderMessageList();
+      refreshConvos();
+    } catch (e) { /* keep the old text if the reload fails */ }
+  }
+
   function applyDeleted(id, cid) {
     const m = state.messages.find((x) => x.id === id);
     if (m && m.attachmentPath && mediaUrls.has(m.attachmentPath)) {
@@ -1999,7 +2057,7 @@
     ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' },
         ({ new: r }) => onRealtimeInsert(r))
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' },
-        ({ new: r }) => { if (r.deleted) applyDeleted(Number(r.id), r.conversation_id); })
+        ({ new: r }) => { if (r.deleted) applyDeleted(Number(r.id), r.conversation_id); else if (r.edited_at) reloadEdited(Number(r.id), r.conversation_id); })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' },
         () => refreshConvos())
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversation_members' },

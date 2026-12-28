@@ -947,3 +947,6 @@ body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ea
 /* chat header: frosted glass like the rest of the app */
 .app .chat-head { background: rgba(255, 255, 255, .45); backdrop-filter: blur(20px) saturate(170%); -webkit-backdrop-filter: blur(20px) saturate(170%); border-bottom: 1px solid rgba(255, 255, 255, .85); box-shadow: 0 6px 24px rgba(15, 23, 42, .06); }
 #side-head.app-glass, .app #side-head { background: rgba(255, 255, 255, .45); backdrop-filter: blur(20px) saturate(170%); -webkit-backdrop-filter: blur(20px) saturate(170%); }
+
+/* edited marker on a message */
+.edited-tag { font-size: 11px; opacity: .7; margin-right: 4px; font-style: italic; }
