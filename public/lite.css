@@ -1,9 +1,31 @@
-/* Lite mode (ER Lite APK, old phones): no blur, shadows or filters, which are the slow parts on weak GPUs.
-   Animations stay (they end in the normal visible state), so popups and menus still open. */
-html.lite *, html.lite *::before, html.lite *::after {
+/* Performance tier (set in index.html): ER Lite APK, old Android (4-7), weak phones and small screens.
+   Blur and filters are the slow parts on weak GPUs, so they are replaced by solid panels.
+   Layout, colours, animations and every feature stay the same as the full app. */
+html.perf-low *, html.perf-low *::before, html.perf-low *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  text-shadow: none !important;
   filter: none !important;
 }
+html.perf-low .modal,
+html.perf-low .modal.glass,
+html.perf-low .toast {
+  background: rgba(255, 255, 255, .97) !important;
+  color: #1d2330 !important;
+  text-shadow: none !important;
+}
+html.perf-low .modal-bg,
+html.perf-low .modal-bg.glass-bg { background: rgba(15, 23, 42, .35) !important; }
+html.perf-low .app .bubble { background: #ffffff !important; }
+html.perf-low .app .msg-row.mine .bubble { background: #d1fae5 !important; }
+html.perf-low .app .composer,
+html.perf-low .app .chat-head,
+html.perf-low .modal-head,
+html.perf-low .modal-foot { background: #ffffff !important; }
+html.perf-low .modal .btn.ghost,
+html.perf-low .modal .btn:not(.primary):not(.danger) { background: #f8fafc !important; }
+
+/* Small screens (about 360 dp wide and below): tighter spacing so buttons and bubbles do not overflow */
+html.small-screen .modal { max-width: 96vw; }
+html.small-screen .modal-foot .btn { padding: 8px 12px; font-size: 14px; }
+html.small-screen .app .bubble { max-width: 86%; }
+html.small-screen .react-btn { font-size: 22px; padding: 4px; }

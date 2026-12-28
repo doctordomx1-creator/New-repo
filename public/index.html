@@ -46,7 +46,19 @@
         return out;
       };
     }
-    if (window.ER_LITE) document.documentElement.className += ' lite';
+    // Auto performance tier: Lite APK, old Android, or a weak phone (little RAM / few cores / small screen)
+    // gets solid panels instead of blur. Strong phones keep the full glass look.
+    (function () {
+      var ua = navigator.userAgent || '';
+      var old = /Android [4-7]\./.test(ua);
+      var weak = (navigator.deviceMemory && navigator.deviceMemory <= 2) ||
+        (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4 && Math.min(screen.width, screen.height) <= 720);
+      var cls = document.documentElement.className;
+      if (window.ER_LITE) cls += ' lite';
+      if (window.ER_LITE || old || weak) cls += ' perf-low';
+      if (Math.min(screen.width, screen.height) / (window.devicePixelRatio || 1) <= 360) cls += ' small-screen';
+      document.documentElement.className = cls.trim();
+    })();
   })();
   </script>
 </head>
