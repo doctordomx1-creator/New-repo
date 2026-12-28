@@ -1360,8 +1360,20 @@
       return h('div', { class: 'text' }, U(m.body || T('Video load hocche na')));
     }
     if (m.kind === 'audio') {
+      // Playback speed button: 1x -> 1.5x -> 2x -> 1x
+      const audio = h('audio', { controls: true, preload: 'metadata', src: m.attachment });
+      const speeds = [1, 1.5, 2];
+      let si = 0;
+      const speedBtn = h('button', { class: 'speed-btn', type: 'button', title: T('Playback speed') }, '1x');
+      speedBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        si = (si + 1) % speeds.length;
+        audio.playbackRate = speeds[si];
+        speedBtn.textContent = speeds[si] + 'x';
+      });
       return h('div', { class: 'audio' },
-        h('audio', { controls: true, preload: 'metadata', src: m.attachment }),
+        audio,
+        speedBtn,
         m.duration ? h('small', { class: 'muted' }, fmtDur(m.duration)) : null);
     }
     return h('div', { class: 'text' }, U(m.body));
