@@ -961,3 +961,6 @@ body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ea
 .star-tag { color: #f59e0b; font-size: 12px; margin-right: 4px; }
 .star-item { padding: 8px 0; border-bottom: 1px solid rgba(15, 23, 42, .08); }
 .star-item:last-child { border-bottom: 0; }
+
+.audio { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.speed-btn { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 10px; border: 1px solid rgba(15, 23, 42, .12); background: rgba(255, 255, 255, .7); color: #1d2330; }
