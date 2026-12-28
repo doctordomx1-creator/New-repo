@@ -1312,8 +1312,7 @@
           h('span', { class: 'time' }, fmtTime(m.createdAt)),
           mine && !m.deleted ? tickNode(m) : null,
           !m.deleted ? h('button', { class: 'act', title: T('Reply'), 'aria-label': T('Reply'), onclick: () => setReply(m) }, icon('reply', 15)) : null,
-          !m.deleted ? h('button', { class: 'act', title: T('Hide for me'), 'aria-label': T('Hide for me'), onclick: () => hideMessage(m.id) }, icon('eyeoff', 15)) : null,
-          mine && !m.deleted ? h('button', { class: 'act del', title: 'Delete', 'aria-label': 'Delete', onclick: () => deleteMessage(m.id) }, icon('trash', 15)) : null)));
+          )));
     bindMsgGestures(row.querySelector('.bubble'), m);
     return row;
   }
@@ -1411,12 +1410,13 @@
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); setReply(m); } }, T('Reply')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); openForwardPicker([m]); } }, T('Forward')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); startSelect(m.id); } }, T('Select')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); hideMessage(m.id); } }, T('Hide for me')),
     ];
     if (m.attachment && (m.kind === 'image' || m.kind === 'video' || m.kind === 'file')) {
       foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); downloadMedia(m); } }, T('Download')));
     }
     if (mine) foot.push(h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteMessage(m.id); } }, T('Delete')));
-    openModal('Message', [emojiRow], foot);
+    openModal('Message', [emojiRow], foot, 'glass');
   }
 
   function downloadMedia(m) {
@@ -2034,11 +2034,12 @@
   }
 
   /* ================= modal ================= */
-  function openModal(title, bodyNodes, footNodes) {
+  function openModal(title, bodyNodes, footNodes, variant) {
+    const glass = variant === 'glass';
     $('#modal-root').replaceChildren(h('div', {
-      class: 'modal-bg',
+      class: 'modal-bg' + (glass ? ' glass-bg' : ''),
       onclick: (e) => { if (e.target === e.currentTarget) closeModal(); },
-    }, h('div', { class: 'modal', role: 'dialog' },
+    }, h('div', { class: 'modal' + (glass ? ' glass' : ''), role: 'dialog' },
       h('div', { class: 'modal-head' }, h('b', {}, T(title)), h('button', { class: 'icon-btn', onclick: closeModal, title: T('Close') }, '✕')),
       h('div', { class: 'modal-body' }, bodyNodes),
       footNodes ? h('div', { class: 'modal-foot' }, footNodes) : null)));
