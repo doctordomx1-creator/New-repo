@@ -1230,6 +1230,26 @@
     if (el && c) el.textContent = subtitleText(c);
   }
 
+  // Export the messages loaded on this device as a plain text file (media is not included).
+  function exportChat(c) {
+    const lines = state.messages
+      .filter((m) => m.conversationId === c.id)
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      .map((m) => {
+        const who = m.senderId === state.me.id ? (state.me.displayName || 'Me') : (m.senderName || '?');
+        const text = m.deleted ? '[deleted]' : m.locked ? '[locked]' : m.kind === 'text' ? (m.body || '') : '[' + (m.kind || 'media') + ']' + (m.body ? ' ' + m.body : '');
+        return '[' + new Date(m.createdAt).toLocaleString() + '] ' + who + ': ' + text;
+      });
+    if (!lines.length) return toast(T('Export korar moto kono message nei'));
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (c.title || 'chat').replace(/[^\w\- ]+/g, '').trim().slice(0, 40) + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
   // Chat wallpapers: soft gradients, chosen per chat and saved on this device.
   const WALLPAPERS = {
     default: { name: 'Default', css: '' },
@@ -1685,6 +1705,7 @@
     const foot = [
       h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); openWallpaperPicker(c); } }, T('Wallpaper')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); exportChat(c); } }, T('Export chat')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleArchive(c.id); } }, T(isArchived(c) ? 'Unarchive' : 'Archive')),
       isGroup
         ? h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteChat(c.id); } }, T('Group delete'))
