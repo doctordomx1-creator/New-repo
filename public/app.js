@@ -38,6 +38,7 @@
     archived: {},             // convo id -> true, kept out of the main list (this device only)
     wallpapers: {},           // convo id -> wallpaper key (this device only)
     starred: {},              // message id -> true (this device only)
+    pinnedChats: {},          // convo id -> true, shown at the top of the list (this device only)
     activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
@@ -522,6 +523,7 @@
     state.archived = JSON.parse(localStorage.getItem('ermoto_archived:' + uid) || '{}');
     state.wallpapers = JSON.parse(localStorage.getItem('ermoto_wall:' + uid) || '{}');
     state.starred = JSON.parse(localStorage.getItem('ermoto_starred:' + uid) || '{}');
+    state.pinnedChats = JSON.parse(localStorage.getItem('ermoto_pinned_chats:' + uid) || '{}');
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
     initNativePush().catch(() => {});
@@ -963,6 +965,8 @@
         ? 'Kono chat nai'
         : 'Ekhono kono chat nai. Upore 👥 diye group toiri koro, othoba kauke search kore message pathao.'));
     }
+    // pinned chats first (this device), keeping the existing order otherwise
+    filtered.sort((a, b) => (state.pinnedChats[b.id] ? 1 : 0) - (state.pinnedChats[a.id] ? 1 : 0));
     filtered.forEach((c) => nodes.push(convoItem(c)));
     body.replaceChildren(...nodes);
   }
@@ -1742,6 +1746,7 @@
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); openWallpaperPicker(c); } }, T('Wallpaper')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); openStarred(c); } }, T('Starred')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); exportChat(c); } }, T('Export chat')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); togglePin(c.id); } }, T(state.pinnedChats[c.id] ? 'Unpin' : 'Pin')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleArchive(c.id); } }, T(isArchived(c) ? 'Unarchive' : 'Archive')),
       isGroup
         ? h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteChat(c.id); } }, T('Group delete'))
@@ -1759,6 +1764,11 @@
     toast(T('Chat mucha hoyeche'));
   }
   function isArchived(c) { return !!state.archived[c.id]; }
+  function togglePin(cid) {
+    if (state.pinnedChats[cid]) delete state.pinnedChats[cid]; else state.pinnedChats[cid] = true;
+    localStorage.setItem('ermoto_pinned_chats:' + state.me.id, JSON.stringify(state.pinnedChats));
+    refreshSide();
+  }
   function toggleArchive(cid) {
     if (state.archived[cid]) delete state.archived[cid]; else state.archived[cid] = true;
     localStorage.setItem('ermoto_archived:' + state.me.id, JSON.stringify(state.archived));
