@@ -940,3 +940,10 @@ body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ea
 .app .composer { background: rgba(255, 255, 255, .5); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border-top: 1px solid rgba(255, 255, 255, .8); }
 .app .composer textarea { background: rgba(255, 255, 255, .7); }
 .toast { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(30, 41, 59, .78); }
+
+/* profile: my status card */
+.pf-status-item { padding: 6px 0 10px; border-bottom: 1px solid rgba(15, 23, 42, .06); margin-bottom: 8px; }
+.pf-status-item:last-of-type { border-bottom: 0; margin-bottom: 0; }
+/* chat header: frosted glass like the rest of the app */
+.app .chat-head { background: rgba(255, 255, 255, .45); backdrop-filter: blur(20px) saturate(170%); -webkit-backdrop-filter: blur(20px) saturate(170%); border-bottom: 1px solid rgba(255, 255, 255, .85); box-shadow: 0 6px 24px rgba(15, 23, 42, .06); }
+#side-head.app-glass, .app #side-head { background: rgba(255, 255, 255, .45); backdrop-filter: blur(20px) saturate(170%); -webkit-backdrop-filter: blur(20px) saturate(170%); }

@@ -2129,6 +2129,17 @@
       } catch (e) { toast(e.message); }
     };
 
+    // My current statuses (last 24 h) shown right on my profile.
+    const myStatuses = (state.statuses || []).filter((x) => x.mine);
+    const statusCard = h('div', { class: 'set-card pad pf-status' },
+      myStatuses.length
+        ? myStatuses.map((x) => h('div', { class: 'pf-status-item' },
+            h('div', { class: 'status-text' }, U(x.text)),
+            h('small', { class: 'muted' }, fmtTime(x.createdAt))))
+        : h('small', { class: 'muted' }, T('Ekhon kono status nai')),
+      h('button', { type: 'button', class: 'pill', style: 'margin-top:10px', onclick: () => { closeModal(); (myStatuses.length ? openStatusViewer(me.id) : openStatusComposer()); } },
+        T(myStatuses.length ? 'View / manage status' : 'New status')));
+
     openModal('My profile', [
       h('div', { class: 'pf-hero' },
         preview,
@@ -2137,6 +2148,8 @@
           h('button', { type: 'button', class: 'pill ghost', onclick: () => { avatarBlob = null; drawPreview(); } }, icon('trash', 16), h('span', {}, T('Remove photo'))),
           fileInput),
         h('div', { class: 'pf-name' }, h('b', {}, U(me.displayName)), h('small', {}, '@' + me.username))),
+      h('div', { class: 'set-title' }, T('My status (24 h)')),
+      statusCard,
       h('div', { class: 'set-title' }, T('Profile')),
       h('div', { class: 'set-card pad' },
         labelled('Display name', nameInput),
