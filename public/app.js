@@ -37,6 +37,7 @@
     hiddenChats: {},          // convo id -> time it was hidden on this device
     archived: {},             // convo id -> true, kept out of the main list (this device only)
     wallpapers: {},           // convo id -> wallpaper key (this device only)
+    starred: {},              // message id -> true (this device only)
     activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
@@ -520,6 +521,7 @@
     state.hiddenChats = JSON.parse(localStorage.getItem('ermoto_hidden_chats:' + uid) || '{}');
     state.archived = JSON.parse(localStorage.getItem('ermoto_archived:' + uid) || '{}');
     state.wallpapers = JSON.parse(localStorage.getItem('ermoto_wall:' + uid) || '{}');
+    state.starred = JSON.parse(localStorage.getItem('ermoto_starred:' + uid) || '{}');
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
     initNativePush().catch(() => {});
@@ -1230,6 +1232,25 @@
     if (el && c) el.textContent = subtitleText(c);
   }
 
+  function toggleStar(id) {
+    if (state.starred[id]) delete state.starred[id]; else state.starred[id] = true;
+    localStorage.setItem('ermoto_starred:' + state.me.id, JSON.stringify(state.starred));
+    renderMessageList();
+  }
+  // Starred messages of one chat (this device only).
+  function openStarred(c) {
+    const list = state.messages
+      .filter((m) => m.conversationId === c.id && state.starred[m.id] && !m.deleted)
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const body = list.length
+      ? list.map((m) => h('div', { class: 'star-item' },
+          h('b', {}, U(m.senderId === state.me.id ? (state.me.displayName || 'Me') : (m.senderName || '?'))),
+          h('div', { class: 'text' }, U(m.kind === 'text' ? (m.body || '') : '[' + (m.kind || 'media') + ']')),
+          h('small', { class: 'muted' }, fmtTime(m.createdAt))))
+      : [h('div', { class: 'muted' }, T('Ekhono kono starred message nei'))];
+    openModal('Starred messages', body, [h('button', { class: 'btn ghost', onclick: closeModal }, T('Close'))]);
+  }
+
   // Export the messages loaded on this device as a plain text file (media is not included).
   function exportChat(c) {
     const lines = state.messages
@@ -1371,6 +1392,7 @@
         m.deleted ? null : reactionChips(m),
         h('div', { class: 'meta' },
           m.edited && !m.deleted ? h('span', { class: 'edited-tag' }, T('edited')) : null,
+          state.starred[m.id] && !m.deleted ? h('span', { class: 'star-tag', title: T('Starred') }, '★') : null,
           h('span', { class: 'time' }, fmtTime(m.createdAt)),
           mine && !m.deleted ? tickNode(m) : null,
           !m.deleted ? h('button', { class: 'act', title: T('Reply'), 'aria-label': T('Reply'), onclick: () => setReply(m) }, icon('reply', 15)) : null,
@@ -1477,6 +1499,7 @@
     if (m.attachment && (m.kind === 'image' || m.kind === 'video' || m.kind === 'file')) {
       foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); downloadMedia(m); } }, T('Download')));
     }
+    foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleStar(m.id); } }, T(state.starred[m.id] ? 'Unstar' : 'Star')));
     if (mine && m.kind === 'text') foot.push(h('button', { class: 'btn ghost', onclick: () => { closeModal(); openEditModal(m); } }, T('Edit')));
     if (mine) foot.push(h('button', { class: 'btn danger', onclick: () => { closeModal(); deleteMessage(m.id); } }, T('Delete')));
     openModal('Message', [emojiRow], foot, 'glass');
@@ -1705,6 +1728,7 @@
     const foot = [
       h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); openWallpaperPicker(c); } }, T('Wallpaper')),
+      h('button', { class: 'btn ghost', onclick: () => { closeModal(); openStarred(c); } }, T('Starred')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); exportChat(c); } }, T('Export chat')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleArchive(c.id); } }, T(isArchived(c) ? 'Unarchive' : 'Archive')),
       isGroup
