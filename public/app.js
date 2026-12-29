@@ -1087,6 +1087,22 @@
     if (ta && state.activeId) state.drafts[state.activeId] = ta.value;
   }
 
+  // Android back button: close the popup first, then the chat; on the list, press again to leave.
+  let navModal = false;
+  let navChat = false;
+  let navIgnore = 0;
+  let homeBackAt = 0;
+  window.addEventListener('popstate', () => {
+    if (navIgnore > 0) { navIgnore--; return; }
+    if (navModal) { navModal = false; closeModal(true); return; }
+    if (navChat) { navChat = false; closeChat(true); return; }
+    const now = Date.now();
+    if (now - homeBackAt < 2000) return; // second back: let the phone leave the app
+    homeBackAt = now;
+    toast(T('Abar back chaple app bondho hobe'));
+    history.pushState({ er: 'base' }, '');
+  });
+
   function openConvo(id) {
     if (state.activeId === id) { document.body.classList.add('chat-open'); return; }
     if (state.rec) return toast('Voice pathano ba cancel koro age');
@@ -1104,12 +1120,14 @@
     state.userResults = [];
     const s = $('#search'); if (s) s.value = '';
     document.body.classList.add('chat-open');
+    if (!navChat) { navChat = true; history.pushState({ er: 'chat' }, ''); }
     refreshSide();
     renderChat();
   }
 
-  function closeChat() {
+  function closeChat(fromPop) {
     if (state.rec) return toast('Voice pathano ba cancel koro age');
+    if (fromPop !== true && navChat) { navChat = false; navIgnore++; history.back(); }
     stopTyping(state.activeId);
     saveDraft();
     state.activeId = null;
@@ -1599,14 +1617,14 @@
   }
 
   function openForwardPicker(msgs) {
-    const texts = msgs.filter((m) => m.kind === 'text' && !m.deleted);
+    const texts = msgs.filter((m) => !m.deleted && (m.kind === 'text' || (m.attachment && !m.pendingMedia)));
     const skipped = msgs.length - texts.length;
     const rows = state.convos.filter((c) => !isChatHidden(c)).map((c) =>
       h('button', { class: 'convo', onclick: () => forwardTo(c.id, texts) },
         avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 40),
         h('div', { class: 'convo-text' }, h('b', { class: 'name' }, U(c.title)))));
     openModal('Forward to', [
-      skipped ? h('p', { class: 'muted' }, T('Media forward ekhono ashe nai. Shudhu text message forward hobe.')) : null,
+      skipped ? h('p', { class: 'muted' }, T('Ei message forward kora jabe na (video ekhono load hoy ni).')) : null,
       ...rows,
     ], [h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel'))]);
   }
@@ -1615,7 +1633,14 @@
     closeModal();
     if (!texts.length) return toast(T('Forward korar moto text message nei'));
     try {
-      for (const m of texts) await sendPayload(cid, { kind: 'text', body: m.body });
+      for (const m of texts) {
+        if (m.kind === 'text') { await sendPayload(cid, { kind: 'text', body: m.body }); continue; }
+        // media: read the decrypted bytes shown on screen and send them again as a new encrypted file
+        const res = await fetch(m.attachment);
+        const blob = await res.blob();
+        const bytes = await blob.arrayBuffer();
+        await sendPayload(cid, { kind: m.kind, body: m.body || '', media: bytes, mime: blob.type || null, duration: m.duration || null, name: m.fileName || null });
+      }
       toast(T('Forward hoyeche'));
       if (cid === state.activeId) await loadMessages(cid, true);
     } catch (e) { showErr(e); }
@@ -2207,6 +2232,7 @@
 
   /* ================= modal ================= */
   function openModal(title, bodyNodes, footNodes, variant) {
+    if (!navModal) { navModal = true; history.pushState({ er: 'modal' }, ''); }
     const glass = variant === 'glass';
     $('#modal-root').replaceChildren(h('div', {
       class: 'modal-bg' + (glass ? ' glass-bg' : ''),
@@ -2216,9 +2242,11 @@
       h('div', { class: 'modal-body' }, bodyNodes),
       footNodes ? h('div', { class: 'modal-foot' }, footNodes) : null)));
   }
-  function closeModal() {
+  function closeModal(fromPop) {
     const root = $('#modal-root');
     if (root) root.replaceChildren();
+    if (fromPop === true) return;
+    if (navModal) { navModal = false; navIgnore++; history.back(); }
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
@@ -2477,6 +2505,7 @@
   }
   function applyTheme() {
     document.documentElement.setAttribute('data-theme', currentTheme().id);
+    document.documentElement.classList.toggle('light-ui', currentTheme().id === 'default');
   }
   function openThemePicker() {
     const cur = currentTheme().id;
@@ -2858,6 +2887,7 @@
 
   /* ================= boot ================= */
   async function boot() {
+    if (!history.state || history.state.er !== 'base') history.pushState({ er: 'base' }, '');
     try {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) return renderAuth();

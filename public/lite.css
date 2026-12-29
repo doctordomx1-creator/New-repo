@@ -16,7 +16,6 @@ html.perf-low .toast {
 html.perf-low .modal-bg,
 html.perf-low .modal-bg.glass-bg { background: rgba(15, 23, 42, .35) !important; }
 html.perf-low .app .bubble { background: #ffffff !important; }
-html.perf-low .app .msg-row.mine .bubble { background: #d1fae5 !important; }
 html.perf-low .app .composer,
 html.perf-low .app .chat-head,
 html.perf-low .modal-head,
