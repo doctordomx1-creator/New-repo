@@ -54,6 +54,8 @@
       var weak = (navigator.deviceMemory && navigator.deviceMemory <= 2) ||
         (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4 && Math.min(screen.width, screen.height) <= 720);
       var cls = document.documentElement.className;
+      var th = localStorage.getItem('ermoto_theme');
+      if (!th || th === 'default') cls += ' light-ui';
       if (window.ER_LITE) cls += ' lite';
       if (window.ER_LITE || old || weak) cls += ' perf-low';
       if (Math.min(screen.width, screen.height) / (window.devicePixelRatio || 1) <= 360) cls += ' small-screen';
