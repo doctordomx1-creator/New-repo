@@ -39,6 +39,7 @@
     wallpapers: {},           // convo id -> wallpaper key (this device only)
     starred: {},              // message id -> true (this device only)
     pinnedChats: {},          // convo id -> true, shown at the top of the list (this device only)
+    loadedMedia: new Set(),   // message ids whose photo was opened while data saver is on
     activeId: null,           // conversation uuid
     messages: [],
     hasMore: false,
@@ -524,6 +525,7 @@
     state.wallpapers = JSON.parse(localStorage.getItem('ermoto_wall:' + uid) || '{}');
     state.starred = JSON.parse(localStorage.getItem('ermoto_starred:' + uid) || '{}');
     state.pinnedChats = JSON.parse(localStorage.getItem('ermoto_pinned_chats:' + uid) || '{}');
+    state.loadedMedia = new Set();
     const { data: blk } = await sb.from('blocks').select('blocked').eq('blocker', uid);
     state.blocked = new Set((blk || []).map((r) => r.blocked));
     initNativePush().catch(() => {});
@@ -1344,6 +1346,13 @@
         m.body ? h('div', { class: 'text' }, U(m.body)) : null);
     }
     if (m.kind === 'image') {
+      // Data saver: photos wait for a tap instead of loading automatically
+      if (dataSaverOn() && !state.loadedMedia.has(m.id)) {
+        return h('div', { class: 'media' },
+          h('button', { class: 'btn ghost data-saver-btn', type: 'button', onclick: () => { state.loadedMedia.add(m.id); renderMessageList(); } },
+            '🖼 ' + T('Photo dekho')),
+          m.body ? h('div', { class: 'text' }, U(m.body)) : null);
+      }
       return h('div', { class: 'media' },
         h('a', { href: m.attachment, target: '_blank', rel: 'noopener' },
           h('img', { src: m.attachment, alt: T('Photo'), loading: 'lazy' })),
@@ -1352,7 +1361,7 @@
     if (m.kind === 'video') {
       if (m.attachment) {
         return h('div', { class: 'media' },
-          h('video', { controls: true, playsinline: true, preload: 'metadata', src: m.attachment }),
+          h('video', { controls: true, playsinline: true, preload: dataSaverOn() ? 'none' : 'metadata', src: m.attachment }),
           m.body ? h('div', { class: 'text' }, U(m.body)) : null);
       }
       if (m.pendingMedia) {
@@ -1365,7 +1374,7 @@
     }
     if (m.kind === 'audio') {
       // Playback speed button: 1x -> 1.5x -> 2x -> 1x
-      const audio = h('audio', { controls: true, preload: 'metadata', src: m.attachment });
+      const audio = h('audio', { controls: true, preload: dataSaverOn() ? 'none' : 'metadata', src: m.attachment });
       const speeds = [1, 1.5, 2];
       let si = 0;
       const speedBtn = h('button', { class: 'speed-btn', type: 'button', title: T('Playback speed') }, '1x');
@@ -2479,6 +2488,15 @@
       [h('button', { class: 'btn ghost', onclick: () => { closeModal(); openSettingsModal(); } }, T('Back'))]);
   }
 
+  // Data saver (this device): photos wait for a tap, video/voice do not preload.
+  function dataSaverOn() { return localStorage.getItem('ermoto_data_saver') === '1'; }
+  function toggleDataSaver() {
+    localStorage.setItem('ermoto_data_saver', dataSaverOn() ? '0' : '1');
+    state.loadedMedia = new Set();
+    renderMessageList();
+    openSettingsModal();
+  }
+
   function openSettingsModal() {
     const granted = notificationsOn();
     const cfg = getLockCfg();
@@ -2494,6 +2512,7 @@
           refreshSide();
           openSettingsModal();
         }),
+        settingRow('settings', 'Data saver', dataSaverOn() ? 'On: photos load on tap' : 'Off', () => toggleDataSaver()),
         infoRow('globe', 'Language', T('Follows your phone language') + ' · ' + (window.ERi18n && window.ERi18n.lang === 'bn' ? T('Bangla') : T('English')))),
       h('div', { class: 'set-title' }, 'ER Lock'),
       h('div', { class: 'set-card' },
