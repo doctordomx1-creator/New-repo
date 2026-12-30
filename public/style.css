@@ -976,3 +976,37 @@ html.light-ui .app .chat-head { background: rgba(255, 255, 255, .45); backdrop-f
   background: rgba(255, 255, 255, .75); color: #1d2330; border: 1px solid rgba(15, 23, 42, .12);
 }
 .modal .pill.ghost { background: rgba(255, 255, 255, .45); }
+
+/* ===== Stability pass (device feedback) ===== */
+/* Popups: solid panels so text behind them never shows through (the message menu keeps its glass look) */
+.modal-bg:not(.glass-bg) { background: rgba(15, 23, 42, .35) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.modal { background: #ffffff !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; color: #1d2330 !important; }
+html:not(.light-ui) .modal { background: var(--side) !important; color: var(--text) !important; }
+.modal.glass {
+  background: linear-gradient(160deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .38)) !important;
+  backdrop-filter: blur(22px) saturate(170%) !important; -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
+}
+
+/* No accidental text selection on long press (the message menu opens instead); inputs still work */
+html, body, .app, .app * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
+* { -webkit-tap-highlight-color: transparent; }
+
+/* No yellow/blue focus boxes on tap; inputs keep their own border highlight */
+*:focus { outline: none; }
+input:focus, textarea:focus, select:focus { outline: none; }
+
+/* Touch targets: at least 44 px for buttons and chips */
+.icon-btn, .btn, .pill, .back-btn, .fchip, .me-btn-round, .set-row { min-height: 44px; min-width: 44px; }
+.fchip { display: inline-flex; align-items: center; justify-content: center; }
+
+/* Chat rows: one-line names and previews, never stacking on each other */
+.convo { min-height: 64px; flex-shrink: 0; }
+.convo-text, .convo .convo-text { min-width: 0; flex: 1 1 auto; }
+.convo .name, .convo .preview { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Videos keep their own shape (no stretched or cropped frame) */
+.media video { display: block; width: 100%; max-width: 320px; max-height: 360px; height: auto; object-fit: contain; background: #000; border-radius: 12px; }
+
+/* Delivered ticks: grey double tick; seen = blue double tick */
+.app .ticks.delivered { color: #64748b; }
