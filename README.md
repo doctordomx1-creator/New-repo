@@ -64,6 +64,38 @@ Open the printed URL. The app talks to Supabase directly, so the internet must b
 
 `server.js` and `db.js` are the earlier Express + Socket.IO + SQLite version. They run on a normal server (`npm start`) with the data in `data/`. They **cannot** run on Vercel, because Vercel serverless functions do not keep a live socket connection or a local database file. Keep them only as a local or self-hosted fallback.
 
+## Android APK signing
+
+APK updates must use the same signing key. The workflow now stops before building if
+`ER_KEYSTORE_B64` or `ER_KEY_PASS` is missing, or if the restored PKCS#12 key cannot be
+opened with alias `er`. This prevents a debug-signed APK from being published as an
+apparent update (which Android rejects with a signature mismatch).
+
+The repository owner must configure both secrets under **Settings → Secrets and variables
+→ Actions → New repository secret**. If an original stable keystore already exists, reuse
+it; do not generate a replacement. To create a new key and configure CI from a trusted
+machine with GitHub CLI access:
+
+```bash
+read -rsp "New keystore password: " ER_KEY_PASS; echo
+keytool -genkeypair -storetype PKCS12 -keystore er-release.p12 -alias er \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass "$ER_KEY_PASS" -keypass "$ER_KEY_PASS" \
+  -dname "CN=ER Moto, O=ER Moto, L=Dhaka, C=BD"
+base64 -w0 er-release.p12 | gh secret set ER_KEYSTORE_B64
+gh secret set ER_KEY_PASS --body "$ER_KEY_PASS"
+unset ER_KEY_PASS
+```
+
+Never commit `android/app/er-release.p12` or the password; the keystore is already ignored
+by Git. Start a build manually with **Actions → Build Android APK → Run workflow**, or use
+the push branch filter in `.github/workflows/android-apk.yml` for automatic builds.
+
+If the phone currently has an APK signed with a different/debug key, uninstall that APK
+once before installing the stable-signed build. After that, subsequent builds with the same
+stable key install as normal updates without uninstalling. Device installation still needs
+to be checked on the phone.
+
 ## Limits
 
 - Username: 3–20 characters, `a-z`, `0-9`, `_`

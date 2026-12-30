@@ -6,22 +6,38 @@ html.perf-low *, html.perf-low *::before, html.perf-low *::after {
   -webkit-backdrop-filter: none !important;
   filter: none !important;
 }
-html.perf-low .modal,
-html.perf-low .modal.glass,
-html.perf-low .toast {
+html.perf-low.light-ui .modal,
+html.perf-low.light-ui .modal.glass,
+html.perf-low.light-ui .toast {
   background: rgba(255, 255, 255, .97) !important;
   color: #1d2330 !important;
   text-shadow: none !important;
 }
-html.perf-low .modal-bg,
-html.perf-low .modal-bg.glass-bg { background: rgba(15, 23, 42, .35) !important; }
-html.perf-low .app .bubble { background: #ffffff !important; }
-html.perf-low .app .composer,
-html.perf-low .app .chat-head,
-html.perf-low .modal-head,
-html.perf-low .modal-foot { background: #ffffff !important; }
-html.perf-low .modal .btn.ghost,
-html.perf-low .modal .btn:not(.primary):not(.danger) { background: #f8fafc !important; }
+html.perf-low:not(.light-ui) .modal,
+html.perf-low:not(.light-ui) .modal.glass,
+html.perf-low:not(.light-ui) .toast {
+  background: var(--side) !important;
+  color: var(--text) !important;
+  text-shadow: none !important;
+}
+html.perf-low.light-ui .modal-bg,
+html.perf-low.light-ui .modal-bg.glass-bg { background: rgba(15, 23, 42, .35) !important; }
+html.perf-low:not(.light-ui) .modal-bg,
+html.perf-low:not(.light-ui) .modal-bg.glass-bg { background: rgba(5, 3, 15, .55) !important; }
+html.perf-low.light-ui .app .bubble { background: #ffffff !important; }
+html.perf-low:not(.light-ui) .app .bubble { background: var(--panel) !important; }
+html.perf-low.light-ui .app .composer,
+html.perf-low.light-ui .app .chat-head,
+html.perf-low.light-ui .modal-head,
+html.perf-low.light-ui .modal-foot { background: #ffffff !important; }
+html.perf-low:not(.light-ui) .app .composer,
+html.perf-low:not(.light-ui) .app .chat-head,
+html.perf-low:not(.light-ui) .modal-head,
+html.perf-low:not(.light-ui) .modal-foot { background: var(--side) !important; }
+html.perf-low.light-ui .modal .btn.ghost,
+html.perf-low.light-ui .modal .btn:not(.primary):not(.danger) { background: #f8fafc !important; color: #1d2330 !important; }
+html.perf-low:not(.light-ui) .modal .btn.ghost,
+html.perf-low:not(.light-ui) .modal .btn:not(.primary):not(.danger) { background: rgba(255, 255, 255, .08) !important; color: var(--text) !important; }
 
 /* Small screens (about 360 dp wide and below): tighter spacing so buttons and bubbles do not overflow */
 html.small-screen .modal { max-width: 96vw; }

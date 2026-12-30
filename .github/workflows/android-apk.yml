@@ -65,16 +65,19 @@ jobs:
           printf 'window.ER_BUILD = %s;\nwindow.ER_UPDATE_URL = %s;\n' "$BUILD" "'https://chfoborxndbpikqjykpf.supabase.co/storage/v1/object/public/downloads/version.json'" > public/build-config.js
           cat public/build-config.js
 
-      - name: Restore stable signing key (if the secret is set)
+      - name: Restore and validate stable signing key
         env:
           KEYSTORE_B64: ${{ secrets.ER_KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.ER_KEY_PASS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/app/er-release.p12
-            echo "Stable signing key restored"
-          else
-            echo "No ER_KEYSTORE_B64 secret: debug key used"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Stable APK signing is not configured. Set both ER_KEYSTORE_B64 and ER_KEY_PASS repository secrets; debug-signed APKs cannot be installed as updates."
+            exit 1
           fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > android/app/er-release.p12
+          test -s android/app/er-release.p12
+          keytool -list -keystore android/app/er-release.p12 -storetype PKCS12 -storepass "$KEY_PASS" -alias er >/dev/null
+          echo "Stable signing key restored and validated"
 
       - name: Set app id and name for the variant
         run: |

@@ -908,41 +908,72 @@ body.chat-open #chat-head, body.chat-open #messages { animation: chat-in .28s ea
   }
 }
 
-/* ===== Liquid glass UI (light theme, whole app) =====
-   Dark text on frosted panels so every label stays readable on the light gradient. */
-.modal-bg { background: rgba(15, 23, 42, .08); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-.modal-bg.glass-bg { background: transparent; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
-.modal {
+/* ===== Liquid glass UI: light and dark modal palettes =====
+   Only the default light theme gets white frosted glass. Every other theme keeps
+   a dark, translucent popup with readable theme-aware text and controls. */
+html.light-ui .modal-bg { background: rgba(15, 23, 42, .08); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+html.light-ui .modal-bg.glass-bg { background: transparent; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+html.light-ui .modal {
   background: linear-gradient(160deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .38));
   border: 1px solid rgba(255, 255, 255, .85); border-radius: 24px; color: #1d2330;
   backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
   box-shadow: 0 10px 40px rgba(15, 23, 42, .18), inset 0 1px 0 rgba(255, 255, 255, .9);
 }
-.modal-head, .modal-foot { border-color: rgba(15, 23, 42, .08); color: #1d2330; }
-.modal-head b { color: #1d2330; }
-.modal-head .icon-btn { color: #1d2330; }
-.modal .muted { color: #5b6372; }
-.modal-foot { flex-wrap: wrap; justify-content: center; }
-.modal .btn { border-radius: 14px; }
-.modal .btn.ghost, .modal .btn:not(.primary):not(.danger) {
+html.light-ui .modal-head, html.light-ui .modal-foot { border-color: rgba(15, 23, 42, .08); color: #1d2330; }
+html.light-ui .modal-head b { color: #1d2330; }
+html.light-ui .modal-head .icon-btn { color: #1d2330; }
+html.light-ui .modal .muted { color: #5b6372; }
+html.light-ui .modal-foot { flex-wrap: wrap; justify-content: center; }
+html.light-ui .modal .btn { border-radius: 14px; }
+html.light-ui .modal .btn.ghost, html.light-ui .modal .btn:not(.primary):not(.danger) {
   background: rgba(255, 255, 255, .55); color: #1d2330; border: 1px solid rgba(255, 255, 255, .9);
   box-shadow: 0 2px 8px rgba(15, 23, 42, .06);
 }
-.modal .btn.primary { color: #fff; }
-.modal .btn.danger { background: rgba(254, 226, 226, .85); color: #b91c1c; border: 1px solid rgba(252, 165, 165, .7); }
-.modal input, .modal textarea { background: rgba(255, 255, 255, .7); color: #1d2330; border: 1px solid rgba(15, 23, 42, .1); }
-.modal .react-btn { background: rgba(255, 255, 255, .5); }
-.modal .react-btn:hover { background: rgba(255, 255, 255, .9); }
+html.light-ui .modal .btn.primary { color: #fff; }
+html.light-ui .modal .btn.danger { background: rgba(254, 226, 226, .85); color: #b91c1c; border: 1px solid rgba(252, 165, 165, .7); }
+html.light-ui .modal input, html.light-ui .modal textarea { background: rgba(255, 255, 255, .7); color: #1d2330; border: 1px solid rgba(15, 23, 42, .1); }
+html.light-ui .modal .react-btn { background: rgba(255, 255, 255, .5); }
+html.light-ui .modal .react-btn:hover { background: rgba(255, 255, 255, .9); }
+
+html:not(.light-ui) .modal-bg { background: rgba(5, 3, 15, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+html:not(.light-ui) .modal-bg.glass-bg { background: rgba(5, 3, 15, .28); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+html:not(.light-ui) .modal {
+  background-color: rgba(18, 14, 36, .9);
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, .07), rgba(0, 0, 0, .28));
+  border: 1px solid var(--border); border-radius: 24px; color: var(--text);
+  backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+html[data-theme="love"]:not(.light-ui) .modal { background-color: rgba(42, 16, 36, .9); }
+html[data-theme="sunset"]:not(.light-ui) .modal { background-color: rgba(42, 22, 38, .9); }
+html[data-theme="mint"]:not(.light-ui) .modal { background-color: rgba(11, 37, 38, .9); }
+html[data-theme="ocean"]:not(.light-ui) .modal { background-color: rgba(10, 27, 61, .9); }
+html[data-theme="night"]:not(.light-ui) .modal { background-color: rgba(5, 5, 5, .96); }
+html:not(.light-ui) .modal-head, html:not(.light-ui) .modal-foot { border-color: var(--border); color: var(--text); }
+html:not(.light-ui) .modal-head b, html:not(.light-ui) .modal-head .icon-btn { color: var(--text); }
+html:not(.light-ui) .modal .muted { color: var(--muted); }
+html:not(.light-ui) .modal .btn.ghost, html:not(.light-ui) .modal .btn:not(.primary):not(.danger) {
+  background: rgba(255, 255, 255, .07); color: var(--text); border: 1px solid var(--border);
+  box-shadow: none;
+}
+html:not(.light-ui) .modal .btn.primary { color: #fff; }
+html:not(.light-ui) .modal .btn.danger { background: rgba(127, 29, 29, .38); color: #fecaca; border: 1px solid rgba(248, 113, 113, .5); }
+html:not(.light-ui) .modal input, html:not(.light-ui) .modal textarea { background: rgba(0, 0, 0, .25); color: var(--text); border: 1px solid var(--border); }
+html:not(.light-ui) .modal .react-btn { background: rgba(255, 255, 255, .07); }
+html:not(.light-ui) .modal .react-btn:hover { background: rgba(255, 255, 255, .16); }
 
 /* message bubbles, composer and header get the same frosted layer */
 html.light-ui .app .bubble { background: rgba(255, 255, 255, .6); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); border: 1px solid rgba(255, 255, 255, .85); }
 html.light-ui .app .msg-row.mine .bubble { background: linear-gradient(135deg, rgba(187, 247, 208, .7), rgba(186, 230, 253, .7)); border: 1px solid rgba(255, 255, 255, .85); }
 html.light-ui .app .composer { background: rgba(255, 255, 255, .5); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border-top: 1px solid rgba(255, 255, 255, .8); }
 html.light-ui .app .composer textarea { background: rgba(255, 255, 255, .7); }
-.toast { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(30, 41, 59, .78); }
+html.light-ui .toast { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(30, 41, 59, .78); }
+html:not(.light-ui) .toast { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(30, 41, 59, .88); }
 
 /* profile: my status card */
-.pf-status-item { padding: 6px 0 10px; border-bottom: 1px solid rgba(15, 23, 42, .06); margin-bottom: 8px; }
+.pf-status-item { padding: 6px 0 10px; margin-bottom: 8px; }
+html.light-ui .pf-status-item { border-bottom: 1px solid rgba(15, 23, 42, .06); }
+html:not(.light-ui) .pf-status-item { border-bottom: 1px solid var(--border); }
 .pf-status-item:last-of-type { border-bottom: 0; margin-bottom: 0; }
 /* chat header: frosted glass like the rest of the app */
 html.light-ui .app .chat-head { background: rgba(255, 255, 255, .45); backdrop-filter: blur(20px) saturate(170%); -webkit-backdrop-filter: blur(20px) saturate(170%); border-bottom: 1px solid rgba(255, 255, 255, .85); box-shadow: 0 6px 24px rgba(15, 23, 42, .06); }
@@ -953,17 +984,21 @@ html.light-ui .app .chat-head { background: rgba(255, 255, 255, .45); backdrop-f
 
 /* wallpaper picker */
 .wall-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.wall-choice { height: 84px; border-radius: 16px; border: 2px solid rgba(255, 255, 255, .9); display: flex; align-items: flex-end; justify-content: center; padding: 6px; box-shadow: 0 2px 8px rgba(15, 23, 42, .08); }
+.wall-choice { height: 84px; border-radius: 16px; border: 2px solid var(--border); display: flex; align-items: flex-end; justify-content: center; padding: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+html.light-ui .wall-choice { border-color: rgba(255, 255, 255, .9); box-shadow: 0 2px 8px rgba(15, 23, 42, .08); }
 .wall-choice.on { border-color: #8b5cf6; }
-.wall-choice span { background: rgba(255, 255, 255, .85); color: #1d2330; font-size: 12px; border-radius: 8px; padding: 2px 8px; }
+.wall-choice span { background: rgba(0, 0, 0, .35); color: var(--text); font-size: 12px; border-radius: 8px; padding: 2px 8px; }
+html.light-ui .wall-choice span { background: rgba(255, 255, 255, .85); color: #1d2330; }
 
 /* starred messages */
 .star-tag { color: #f59e0b; font-size: 12px; margin-right: 4px; }
-.star-item { padding: 8px 0; border-bottom: 1px solid rgba(15, 23, 42, .08); }
+.star-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
+html.light-ui .star-item { border-bottom-color: rgba(15, 23, 42, .08); }
 .star-item:last-child { border-bottom: 0; }
 
 .audio { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.speed-btn { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 10px; border: 1px solid rgba(15, 23, 42, .12); background: rgba(255, 255, 255, .7); color: #1d2330; }
+.speed-btn { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--border); background: rgba(255, 255, 255, .07); color: var(--text); }
+html.light-ui .speed-btn { border-color: rgba(15, 23, 42, .12); background: rgba(255, 255, 255, .7); color: #1d2330; }
 
 .data-saver-btn { font-size: 14px; }
 
@@ -971,8 +1006,12 @@ html.light-ui .app .chat-head { background: rgba(255, 255, 255, .45); backdrop-f
 .bubble, .convo, .chat-head, .side-top, .stories, .story, .msg-row, .day {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-/* Pill buttons inside popups stay readable on the light glass */
-.modal .pill, .modal .pill.ghost {
+/* Pill buttons inside popups stay readable on either glass palette. */
+html.light-ui .modal .pill, html.light-ui .modal .pill.ghost {
   background: rgba(255, 255, 255, .75); color: #1d2330; border: 1px solid rgba(15, 23, 42, .12);
 }
-.modal .pill.ghost { background: rgba(255, 255, 255, .45); }
+html.light-ui .modal .pill.ghost { background: rgba(255, 255, 255, .45); }
+html:not(.light-ui) .modal .pill, html:not(.light-ui) .modal .pill.ghost {
+  background: rgba(255, 255, 255, .08); color: var(--text); border: 1px solid var(--border);
+}
+html:not(.light-ui) .modal .pill.ghost { background: rgba(255, 255, 255, .04); }

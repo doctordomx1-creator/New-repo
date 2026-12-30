@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
+
   /* ================= supabase ================= */
   // Public (publishable) settings. Same values as config.js; the fallback keeps the app working if config.js fails to load.
   const cfg = Object.assign({
@@ -10,7 +12,7 @@
   // Some WebViews can resolve fetch() with an empty value; turn that into a clear error instead of a crash.
   const safeFetch = async (input, init) => {
     const res = await window.fetch(input, init);
-    if (!res) throw new Error('Server theke response paoa jay ni. Internet check koro.');
+    if (!res) throw new Error(T('Server theke response paoa jay ni. Internet check koro.'));
     return res;
   };
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
@@ -20,7 +22,6 @@
   });
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
-  const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
   // Secret passphrase: 5-64 characters.
   const PIN_RE = /^.{5,64}$/u;
   const PIN_HELP = T('The secret passphrase must be 5-64 characters (letters, numbers and symbols are fine)');
@@ -86,6 +87,7 @@
       if (k === 'class') el.className = v;
       else if (k === 'style') el.style.cssText = v;
       else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'aria-label') el.setAttribute(k, T(String(v)));
       else if (k === 'placeholder' || k === 'title' || k === 'alt') el[k] = T(String(v));
       else if (k in el) el[k] = v;
       else el.setAttribute(k, v === true ? '' : v);
@@ -231,10 +233,10 @@
   function fail(error) {
     const raw = (error && (error.message || error.error_description)) || '';
     let msg = raw || T('Kichu ekta vul hoyeche');
-    if (/Invalid login credentials/i.test(raw)) msg = 'Username ba password bhul';
-    else if (/already registered|already exists|Database error saving new user|duplicate key/i.test(raw)) msg = 'Ei username ta already ache, arekta din';
+    if (/Invalid login credentials/i.test(raw)) msg = T('Username ba password bhul');
+    else if (/already registered|already exists|Database error saving new user|duplicate key/i.test(raw)) msg = T('Ei username ta already ache, arekta din');
     else if (/at least 6/i.test(raw)) msg = T('Password kompokhe 6 character hote hobe');
-    else if (/Failed to fetch|NetworkError|network/i.test(raw)) msg = 'Internet connection check koro';
+    else if (/Failed to fetch|NetworkError|network/i.test(raw)) msg = T('Internet connection check koro');
     return new Error(msg);
   }
 
@@ -488,8 +490,8 @@
     const P = Cap.Plugins && Cap.Plugins.PushNotifications;
     if (!P) return;
     // Android notification channels: heads-up with sound for messages, max priority for calls
-    await P.createChannel({ id: 'messages', name: 'Messages', description: 'New chat messages', importance: 4, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
-    await P.createChannel({ id: 'calls', name: 'Calls', description: 'Incoming calls', importance: 5, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
+    await P.createChannel({ id: 'messages', name: T('Messages'), description: T('New chat messages'), importance: 4, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
+    await P.createChannel({ id: 'calls', name: T('Calls'), description: T('Incoming calls'), importance: 5, visibility: 1, sound: 'default', vibration: true }).catch(() => {});
     let perm = await P.checkPermissions();
     if (perm.receive === 'prompt') perm = await P.requestPermissions();
     if (perm.receive !== 'granted') { localStorage.setItem('ermoto_push_on', '0'); return; }
@@ -506,7 +508,7 @@
       localStorage.setItem(FCM_TOKEN_KEY, tok.value);
       await sb.from('device_tokens').upsert({ token: tok.value, user_id: state.me.id, platform: 'android' }).then(() => {}, () => {});
     });
-    P.addListener('registrationError', () => toast('Notification setup hoyni. Internet check koro.'));
+    P.addListener('registrationError', () => toast(T('Notification setup hoyni. Internet check koro.')));
     P.addListener('pushNotificationActionPerformed', (a) => {
       const cid = a && a.notification && a.notification.data && a.notification.data.cid;
       if (cid) { pendingOpen = cid; openPendingChat(); }
@@ -515,7 +517,7 @@
 
   async function startApp(uid) {
     const { data, error } = await sb.from('profiles').select('*').eq('id', uid).single();
-    if (error || !data) throw new Error('Profile paoa jay ni. Abar login koro.');
+    if (error || !data) throw new Error(T('Profile paoa jay ni. Abar login koro.'));
     state.me = toProfile(data);
     cacheProfile(state.me);
     await ensureIdentity(uid);
@@ -761,13 +763,13 @@
       const setup = mode === 'setup';
       const input = h('input', { name: 'pin', type: 'password', maxlength: 64, autocomplete: 'off', placeholder: '5+ character', required: true });
       const form = h('form', { class: 'auth-form' },
-        h('h2', {}, setup ? 'Secret passphrase set koro' : 'Passphrase diye message unlock koro'),
-        h('p', { class: 'muted' }, setup
+        h('h2', {}, T(setup ? 'Secret passphrase set koro' : 'Passphrase diye message unlock koro')),
+        h('p', { class: 'muted' }, T(setup
           ? 'Ei passphrase diye tomar message encrypted hobe. Bhule gele notun device e purono message kholbe na.'
-          : 'Ei device e tomar chat key nai. Account er passphrase din.'),
+          : 'Ei device e tomar chat key nai. Account er passphrase din.')),
         labelled(setup ? 'Notun passphrase (5+ character)' : 'Passphrase', input),
         error ? h('div', { class: 'error' }, error) : null,
-        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
+        h('button', { class: 'btn primary wide', type: 'submit' }, T(setup ? 'Passphrase save koro' : 'Unlock')),
         !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, T('Recovery key diye kholo')) : null,
         h('button', {
           class: 'btn ghost wide', type: 'button',
@@ -1062,12 +1064,12 @@
   }
 
   async function startDirect(userId) {
-    if (state.blocked.has(userId)) return toast('Ei user ke block kora ache. Unblock korle chat kora jabe.');
+    if (state.blocked.has(userId)) return toast(T('Ei user ke block kora ache. Unblock korle chat kora jabe.'));
     try {
       const { data: other, error: oErr } = await sb.from('profiles').select('pubkey').eq('id', userId).single();
       if (oErr) throw fail(oErr);
-      if (!other || !other.pubkey) throw new Error('Oi user ekhono secure hoy nai. Tar login kora dorkar.');
-      if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
+      if (!other || !other.pubkey) throw new Error(T('Oi user ekhono secure hoy nai. Tar login kora dorkar.'));
+      if (!state.me.pubkey) throw new Error(T('Tomar secure key nai. Logout kore abar login koro.'));
       const key = await EC.newChatKey();
       const myWrap = await EC.wrapChatKey(key, state.me.pubkey);
       const otherWrap = await EC.wrapChatKey(key, other.pubkey);
@@ -1105,7 +1107,7 @@
 
   function openConvo(id) {
     if (state.activeId === id) { document.body.classList.add('chat-open'); return; }
-    if (state.rec) return toast('Voice pathano ba cancel koro age');
+    if (state.rec) return toast(T('Voice pathano ba cancel koro age'));
     stopTyping(state.activeId);
     saveDraft();
     state.activeId = id;
@@ -1126,7 +1128,7 @@
   }
 
   function closeChat(fromPop) {
-    if (state.rec) return toast('Voice pathano ba cancel koro age');
+    if (state.rec) return toast(T('Voice pathano ba cancel koro age'));
     if (fromPop !== true && navChat) { navChat = false; navIgnore++; history.back(); }
     stopTyping(state.activeId);
     saveDraft();
@@ -1146,7 +1148,7 @@
       box.replaceChildren(h('div', { class: 'welcome' },
         logoImg('big'),
         h('h2', {}, T('Welcome, '), U(state.me.displayName), '!'),
-        h('p', {}, 'Kono chat select koro, othoba search kore notun bondhu khuje message pathao.'),
+        h('p', {}, T('Kono chat select koro, othoba search kore notun bondhu khuje message pathao.')),
         h('button', { class: 'btn primary', onclick: openGroupModal }, T('Group toiri koro'))));
       return;
     }
@@ -1417,7 +1419,7 @@
       m.attachment = await mediaUrl(m.pendingMedia.path, m.pendingMedia.p);
       m.pendingMedia = null;
       renderMessageList();
-    } catch (e) { toast(e.message || 'Video load hocche na'); }
+    } catch (e) { toast(e.message || T('Video load hocche na')); }
   }
 
   function msgNode(m, prev, isGroup) {
@@ -1937,12 +1939,12 @@
     e.target.value = '';
     if (!f) return;
     if (!f.type.startsWith('video/')) return toast(T('Shudhu video pathano jay'));
-    if (f.size > VIDEO_MAX_BYTES) return toast('Video 25MB er beshi hole na. Chhoto video pathao.');
+    if (f.size > VIDEO_MAX_BYTES) return toast(T('Video 25MB er beshi hole na. Chhoto video pathao.'));
     const cid = state.activeId;
     const ta = $('#composer textarea');
     const caption = (ta && ta.value.trim()) || '';
     try {
-      toast('Video encrypt kore pathano hocche...');
+      toast(T('Video encrypt kore pathano hocche...'));
       const duration = await videoDuration(f);
       const bytes = new Uint8Array(await f.arrayBuffer());
       const m = await sendPayload(cid, { kind: 'video', body: caption, media: bytes, mime: f.type || 'video/mp4', duration });
@@ -1966,7 +1968,7 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      return toast('Microphone permission din');
+      return toast(T('Microphone permission din'));
     }
     const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
       .find((t) => MediaRecorder.isTypeSupported(t));
@@ -1983,7 +1985,7 @@
       if (!r.send) return;
       const dur = Math.max(1, Math.round((Date.now() - r.start) / 1000));
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-      if (blob.size > AUDIO_MAX_BYTES) return toast('Voice 10MB er beshi hobe na');
+      if (blob.size > AUDIO_MAX_BYTES) return toast(T('Voice 10MB er beshi hobe na'));
       try {
         toast(T('Voice pathano hocche...'));
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -2257,13 +2259,13 @@
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Ei image ta pora jacche na')); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(T('Ei image ta pora jacche na'))); };
       img.src = url;
     });
   }
   function canvasBlob(canvas) {
     return new Promise((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Image process kora jacche na'))), 'image/jpeg', 0.85);
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(T('Image process kora jacche na')))), 'image/jpeg', 0.85);
     });
   }
   // shrink a phone photo so its longest side is <= maxSide
@@ -2311,7 +2313,7 @@
 
     const save = async () => {
       const displayName = nameInput.value.trim();
-      if (!displayName || displayName.length > 40) return toast('Display name must be 1-40 characters');
+      if (!displayName || displayName.length > 40) return toast(T('Display name must be 1-40 characters'));
       const payload = { display_name: displayName, bio: bioInput.value.trim() };
       try {
         if (avatarBlob !== undefined) {
@@ -2325,7 +2327,7 @@
         refreshSide();
         await refreshConvos();
         renderHeader();
-        toast('Profile updated ✔');
+        toast(T('Profile updated ✔'));
       } catch (e) { toast(e.message); }
     };
 
@@ -2551,7 +2553,7 @@
           h('span', { class: 'set-txt' }, h('b', {}, T('Auto-lock'))),
           h('select', {
             class: 'set-select',
-            onchange: (e) => { saveLockCfg({ ...getLockCfg(), timeout: Number(e.target.value) }); toast('ER Lock updated'); },
+            onchange: (e) => { saveLockCfg({ ...getLockCfg(), timeout: Number(e.target.value) }); toast(T('ER Lock updated')); },
           }, [[0, 'Immediately'], [60000, 'After 1 minute'], [300000, 'After 5 minutes'], [900000, 'After 15 minutes']]
             .map(([v, l]) => h('option', { value: v, selected: cfg.timeout === v }, T(l))))) : null,
         cfg ? settingRow('settings', 'Change PIN or password', '', () => openLockSetup(true)) : null,
@@ -2622,14 +2624,14 @@
       try {
         const pin = mode === 'pin';
         const v = newIn.value;
-        if (pin ? !/^\d{4,6}$/.test(v) : v.length < 6 || v.length > 64) throw new Error(pin ? 'PIN must be 4 to 6 digits' : 'Password must be 6 to 64 characters');
-        if (v !== newIn2.value) throw new Error(pin ? 'PIN and confirm PIN do not match' : 'Passwords do not match');
-        if (cfg && existing && !(await checkSecret(cfg, curIn.value))) throw new Error('Current PIN or password is wrong');
+        if (pin ? !/^\d{4,6}$/.test(v) : v.length < 6 || v.length > 64) throw new Error(T(pin ? 'PIN must be 4 to 6 digits' : 'Password must be 6 to 64 characters'));
+        if (v !== newIn2.value) throw new Error(T(pin ? 'PIN and confirm PIN do not match' : 'Passwords do not match'));
+        if (cfg && existing && !(await checkSecret(cfg, curIn.value))) throw new Error(T('Current PIN or password is wrong'));
         const timeout = cfg ? cfg.timeout : 60000;
         saveLockCfg(await makeLockCfg(mode, v, timeout));
         localStorage.removeItem(LOCK_FAIL_KEY);
         closeModal();
-        toast(existing ? 'ER Lock updated' : 'ER Lock is now on');
+        toast(T(existing ? 'ER Lock updated' : 'ER Lock is now on'));
         openSettingsModal();
       } catch (e) { toast(e.message); }
     };
@@ -2669,7 +2671,7 @@
     if (!(await checkSecret(cfg, secret))) return toast(T('Current PIN or password is wrong'));
     localStorage.removeItem(LOCK_KEY);
     localStorage.removeItem(LOCK_FAIL_KEY);
-    toast('ER Lock is now off');
+    toast(T('ER Lock is now off'));
     openSettingsModal();
   }
 
@@ -2765,7 +2767,7 @@
   // Lets the signed-in user delete their own account. The username must be typed to confirm.
   async function deleteOwnAccount() {
     const u = state.me.username;
-    const typed = prompt(`Delete your account (@${u})?\n\nYour profile, chats, messages, reactions and uploaded files will be permanently deleted. This cannot be undone.\n\nType your username "${u}" to confirm:`);
+    const typed = prompt(T('Delete your account (@{u})?\n\nYour profile, chats, messages, reactions and uploaded files will be permanently deleted. This cannot be undone.\n\nType your username "{u}" to confirm:', { u }));
     if (typed === null) return;
     try {
       const { data: { session } } = await sb.auth.getSession();
@@ -2853,13 +2855,13 @@
 
     const create = async () => {
       const name = nameInput.value.trim();
-      if (!name) { toast('Group er naam din'); return; }
-      if (!selected.size) { toast('Antot 1 jon member select koro'); return; }
+      if (!name) { toast(T('Group er naam din')); return; }
+      if (!selected.size) { toast(T('Antot 1 jon member select koro')); return; }
       try {
         const members = [...selected.values()];
         const missing = members.filter((u) => !u.pubkey).map((u) => u.displayName);
         if (missing.length) throw new Error(T('{names} ekhono secure hoy nai. Tar login kora dorkar.', { names: missing.join(', ') }));
-        if (!state.me.pubkey) throw new Error('Tomar secure key nai. Logout kore abar login koro.');
+        if (!state.me.pubkey) throw new Error(T('Tomar secure key nai. Logout kore abar login koro.'));
         const key = await EC.newChatKey();
         const wraps = { [state.me.id]: await EC.wrapChatKey(key, state.me.pubkey) };
         for (const u of members) wraps[u.id] = await EC.wrapChatKey(key, u.pubkey);
@@ -2967,7 +2969,7 @@
       if (localStorage.getItem(key) === String(v.build)) return;
       if (!notifSupported() || Notification.permission !== 'granted') return;
       localStorage.setItem(key, String(v.build));
-      new Notification('ER Moto update', { body: T('Notun version ready: {v}. Download kore install koro.', { v: v.version || String(v.build) }) });
+      new Notification(T('ER Moto update'), { body: T('Notun version ready: {v}. Download kore install koro.', { v: v.version || String(v.build) }) });
     } catch (e) { /* ignore */ }
   }
   function startUpdateWatch() {

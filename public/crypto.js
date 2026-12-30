@@ -16,6 +16,7 @@
   const PREFIX = 'e1:';            // legacy: plain AES-GCM
   const PREFIX_Z = 'e2:';          // current: deflate, then AES-GCM (saves space on text)
   const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
+  const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);
 
   /* ---------- bytes <-> base64 ---------- */
   function b64(buf) {
@@ -84,7 +85,7 @@
     try {
       pkcs8 = await subtle.decrypt({ name: 'AES-GCM', iv }, wrapKey, ct);
     } catch {
-      throw new Error('PIN bhul. Abar chesta koro.');
+      throw new Error(T('PIN bhul. Abar chesta koro.'));
     }
     return subtle.importKey('pkcs8', pkcs8, ECDH, false, ['deriveBits']);
   }
@@ -97,7 +98,7 @@
     try {
       return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, wrapKey, data.slice(12)));
     } catch {
-      throw new Error('Passphrase bhul. Abar chesta koro.');
+      throw new Error(T('Passphrase bhul. Abar chesta koro.'));
     }
   }
 

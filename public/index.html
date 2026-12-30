@@ -8,18 +8,20 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="ER Moto" />
   <title>ER Moto</title>
+  <script src="/i18n.js"></script>
   <link rel="icon" href="/logo.svg" type="image/svg+xml" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/lite.css" />
   <script>
+    var bootT = function (key) { return window.ERi18n ? window.ERi18n.t(key) : key; };
     // Splash: hide after a short moment. If the app still has not started after 12 s, show a retry message.
     setTimeout(function () { var sp = document.getElementById('splash'); if (sp) sp.classList.add('gone'); }, 1500);
     setTimeout(function () {
       if (window.__erReady) return;
       var box = document.createElement('div');
       box.style.cssText = 'position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0d0a1f;color:#f1efff;font-family:sans-serif;text-align:center;padding:24px';
-      box.innerHTML = '<div style="font-size:18px">ER Moto load hote deri hocche</div><div style="color:#9b93c4">Internet check kore abar chesta koro.</div><button onclick="location.reload()" style="padding:10px 22px;border:0;border-radius:12px;background:#8b5cf6;color:#fff;font-size:16px">Abar chesta koro</button>';
+      box.innerHTML = '<div style="font-size:18px">' + bootT('ER Moto load hote deri hocche') + '</div><div style="color:#9b93c4">' + bootT('Internet check kore abar chesta koro.') + '</div><button onclick="location.reload()" style="padding:10px 22px;border:0;border-radius:12px;background:#8b5cf6;color:#fff;font-size:16px">' + bootT('Abar chesta koro') + '</button>';
       document.body.appendChild(box);
     }, 12000);
   </script>
@@ -84,14 +86,14 @@
       box.textContent += msg + '\n';
     }
     window.addEventListener('error', function (e) {
-      show('JS error: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''));
+      show(bootT('JS error: ') + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''));
     });
     window.addEventListener('unhandledrejection', function (e) {
-      show('Promise error: ' + (e.reason && (e.reason.message || e.reason)));
+      show(bootT('Promise error: ') + (e.reason && (e.reason.message || e.reason)));
     });
     setTimeout(function () {
       var root = document.getElementById('root');
-      if (!root || !root.children.length) show('App 8 second e load hoy ni. Ei text ta screenshot pathao. WebView: ' + navigator.userAgent);
+      if (!root || !root.children.length) show(bootT('App 8 second e load hoy ni. Ei text ta screenshot pathao. WebView: ') + navigator.userAgent);
     }, 8000);
   })();
   </script>
@@ -104,7 +106,6 @@
   <script src="/vendor/fflate.js"></script>
   <script src="/crypto.js"></script>
   <script src="/native-config.js"></script>
-  <script src="/i18n.js"></script>
   <script src="/calls.js"></script>
   <script src="/app.js"></script>
 </body>

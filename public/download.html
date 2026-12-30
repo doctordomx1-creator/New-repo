@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ER Moto - Download</title>
+  <script src="i18n.js"></script>
   <meta name="description" content="ER Moto Android app download: full version and ER Lite for old phones" />
   <style>
     body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #0d0a1f; color: #f5f3ff; }
@@ -23,39 +24,44 @@
 <body>
   <div class="wrap">
     <h1>ER Moto</h1>
-    <p class="sub">Chat, group, voice ও video call. Ekta app-e shob. Encrypted message.</p>
+    <p class="sub" data-i18n="Chat, group, voice ও video call. Ekta app-e shob. Encrypted message.">Chat, group, voice ও video call. Ekta app-e shob. Encrypted message.</p>
 
     <div class="card">
       <h2>ER Moto</h2>
-      <p>Full version. Notun phone (Android 7 ba upore) er jonno bhalo.</p>
-      <p class="meta" id="full-meta">Version load hochche...</p>
-      <a class="btn" id="full-btn" href="#" aria-disabled="true">Download APK</a>
+      <p data-i18n="Full version. Notun phone (Android 7 ba upore) er jonno bhalo.">Full version. Notun phone (Android 7 ba upore) er jonno bhalo.</p>
+      <p class="meta" id="full-meta" data-i18n="Version load hochche...">Version load hochche...</p>
+      <a class="btn" id="full-btn" href="#" aria-disabled="true" data-i18n="Download APK">Download APK</a>
     </div>
 
     <div class="card">
       <h2>ER Lite</h2>
-      <p>Purono / kom RAM phone (Android 4-7) er jonno. Feature ek, kintu app hoy halka ar smooth. ER Moto-r sathe ekshathe install kora jabe.</p>
-      <p class="meta" id="lite-meta">Version load hochche...</p>
-      <a class="btn" id="lite-btn" href="#" aria-disabled="true">Download APK</a>
+      <p data-i18n="Purono / kom RAM phone (Android 4-7) er jonno. Feature ek, kintu app hoy halka ar smooth. ER Moto-r sathe ekshathe install kora jabe.">Purono / kom RAM phone (Android 4-7) er jonno. Feature ek, kintu app hoy halka ar smooth. ER Moto-r sathe ekshathe install kora jabe.</p>
+      <p class="meta" id="lite-meta" data-i18n="Version load hochche...">Version load hochche...</p>
+      <a class="btn" id="lite-btn" href="#" aria-disabled="true" data-i18n="Download APK">Download APK</a>
     </div>
 
     <div class="card">
-      <h2>Install korar niyom</h2>
+      <h2 data-i18n="Install korar niyom">Install korar niyom</h2>
       <ol>
-        <li>Download button-e tap koro, APK file download hobe.</li>
-        <li>File-ta khul. Ekbar "Unknown apps" / "Install unknown apps" allow koro (Settings-e).</li>
-        <li>Install koro. Notun version ele app nijei popup dekhabe, tokhon notun APK download kore install koro.</li>
+        <li data-i18n="Download button-e tap koro, APK file download hobe.">Download button-e tap koro, APK file download hobe.</li>
+        <li data-i18n="File-ta khul. Ekbar &quot;Unknown apps&quot; / &quot;Install unknown apps&quot; allow koro (Settings-e).">File-ta khul. Ekbar "Unknown apps" / "Install unknown apps" allow koro (Settings-e).</li>
+        <li data-i18n="Install koro. Notun version ele app nijei popup dekhabe, tokhon notun APK download kore install koro.">Install koro. Notun version ele app nijei popup dekhabe, tokhon notun APK download kore install koro.</li>
       </ol>
-      <p class="note">Ei app Google Play theke ashe na, tai Play Protect warning dekhale "Install anyway" koro.</p>
+      <p class="note" data-i18n="Ei app Google Play theke ashe na, tai Play Protect warning dekhale &quot;Install anyway&quot; koro.">Ei app Google Play theke ashe na, tai Play Protect warning dekhale "Install anyway" koro.</p>
     </div>
   </div>
   <script>
     (function () {
+      function T(key, vars) { return window.ERi18n ? window.ERi18n.t(key, vars) : key; }
+      var translated = document.querySelectorAll('[data-i18n]');
+      for (var i = 0; i < translated.length; i++) {
+        translated[i].textContent = T(translated[i].getAttribute('data-i18n'));
+      }
       function fill(id, meta, info) {
         var btn = document.getElementById(id);
         var m = document.getElementById(meta);
-        if (!info || !info.url) { m.textContent = 'Ekhon download nei'; return; }
-        m.textContent = 'Version ' + (info.version || info.build) + (info.size ? ' · ' + info.size : '');
+        if (!info || !info.url) { m.textContent = T('Ekhon download nei'); return; }
+        m.textContent = T('Version {v}', { v: info.version || info.build || '' }) + (info.size ? ' · ' + info.size : '');
         btn.href = info.url;
         btn.setAttribute('aria-disabled', 'false');
       }
@@ -63,8 +69,8 @@
         .then(function (r) { return r.json(); })
         .then(function (v) { fill('full-btn', 'full-meta', v.full); fill('lite-btn', 'lite-meta', v.lite); })
         .catch(function () {
-          document.getElementById('full-meta').textContent = 'Version check kora jacche na';
-          document.getElementById('lite-meta').textContent = 'Version check kora jacche na';
+          document.getElementById('full-meta').textContent = T('Version check kora jacche na');
+          document.getElementById('lite-meta').textContent = T('Version check kora jacche na');
         });
     })();
   </script>
