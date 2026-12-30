@@ -47,6 +47,7 @@ window.ERi18n = (() => {
     // new layout
     'Messages': ['বার্তা', 'Messages'],
     'All': ['সব', 'All'],
+    'Archived': ['আর্কাইভ করা', 'Archived'],
     'Unread': ['আনরিড', 'Unread'],
     'Groups': ['গ্রুপ', 'Groups'],
     'Chats': ['চ্যাট', 'Chats'],
@@ -281,6 +282,7 @@ window.ERi18n = (() => {
     'Username: @': ['ইউজারনেম: @', 'Username: @'],
     'Delete my account': ['আমার অ্যাকাউন্ট মুছুন', 'Delete my account'],
     'Please sign in again.': ['আবার সাইন ইন করো।', 'Please sign in again.'],
+    'Delete your account (@{u})?\n\nYour profile, chats, messages, reactions and uploaded files will be permanently deleted. This cannot be undone.\n\nType your username "{u}" to confirm:': ['তোমার অ্যাকাউন্ট (@{u}) মুছে ফেলবে?\n\nতোমার প্রোফাইল, চ্যাট, মেসেজ, রিঅ্যাকশন আর আপলোড করা ফাইল চিরতরে মুছে যাবে। এটা আর ফেরানো যাবে না।\n\nনিশ্চিত করতে তোমার ইউজারনেম "{u}" লেখো:', 'Delete your account (@{u})?\n\nYour profile, chats, messages, reactions and uploaded files will be permanently deleted. This cannot be undone.\n\nType your username "{u}" to confirm:'],
     'Could not delete the account. Please try again.': ['অ্যাকাউন্ট মোছা যায়নি। আবার চেষ্টা করো।', 'Could not delete the account. Please try again.'],
     'Your account has been deleted.': ['তোমার অ্যাকাউন্ট মুছে ফেলা হয়েছে।', 'Your account has been deleted.'],
     ' Abar chesta hocche...': [' আবার চেষ্টা হচ্ছে...', ' Retrying...'],
@@ -357,6 +359,116 @@ window.ERi18n = (() => {
     'Notun version ready: {v}. Download kore install koro.': ['নতুন ভার্সন এসেছে: {v}। ডাউনলোড করে ইনস্টল করো।', 'New version ready: {v}. Download and install it.'],
     'Update na korle ei popup bar bar ashbe.': ['আপডেট না করলে এই popup বারবার আসবে।', 'This popup will keep showing until you update.'],
     'Pore': ['পরে', 'Later'],
+
+    // ---- remaining UI strings: selection, status, settings, modals, boot ----
+    'selected': ['নির্বাচিত', 'selected'],
+    'Forward': ['ফরোয়ার্ড', 'Forward'],
+    'Forward to': ['কে পাঠাবো', 'Forward to'],
+    'Close': ['বন্ধ করুন', 'Close'],
+    'Edit': ['সম্পাদনা', 'Edit'],
+    'edited': ['সম্পাদিত', 'edited'],
+    'Select': ['বাছাই করো', 'Select'],
+    'Starred': ['তারকাচিহ্নিত', 'Starred'],
+    'Starred messages': ['তারকাচিহ্নিত মেসেজ', 'Starred messages'],
+    'Ekhono kono starred message nei': ['এখনো কোনো তারকাচিহ্নিত মেসেজ নেই', 'No starred messages yet'],
+    'Export chat': ['চ্যাট এক্সপোর্ট', 'Export chat'],
+    'Export korar moto kono message nei': ['এক্সপোর্ট করার মতো কোনো মেসেজ নেই', 'No messages to export'],
+    'Wallpaper': ['ওয়ালপেপার', 'Wallpaper'],
+    'Wallpaper set ✔': ['ওয়ালপেপার সেট হয়েছে ✔', 'Wallpaper set ✔'],
+    'Photo dekho': ['ছবি দেখো', 'View photo'],
+    'Profile dekho': ['প্রোফাইল দেখো', 'View profile'],
+    'Playback speed': ['প্লেব্যাক স্পিড', 'Playback speed'],
+    'Message khali rakha jabe na': ['মেসেজ খালি রাখা যাবে না', 'Message cannot be empty'],
+    'Message edited ✔': ['মেসেজ সম্পাদিত হয়েছে ✔', 'Message edited ✔'],
+    'Edit message': ['মেসেজ সম্পাদনা', 'Edit message'],
+    'Shudhu nijer message delete kora jay': ['শুধু নিজের মেসেজ মুছা যায়', 'You can only delete your own messages'],
+    '{n}ta message delete korbe?': ['{n}টি মেসেজ মুছবে?', 'Delete {n} messages?'],
+    'Forward korar moto text message nei': ['ফরোয়ার্ড করার মতো টেক্সট মেসেজ নেই', 'No text message to forward'],
+    'Notification setup is not ready in this app version yet':
+      ['এই অ্যাপ ভার্সনে নোটিফিকেশন সেটআপ এখনো প্রস্তুত নয়', 'Notification setup is not ready in this app version yet'],
+    'Notification allow koro phone Settings theke':
+      ['ফোনের Settings থেকে নোটিফিকেশন অনুমতি দাও', 'Allow notifications in your phone Settings'],
+    'Notification setup hoyni. Internet check koro.':
+      ['নোটিফিকেশন সেটআপ হয়নি। ইন্টারনেট দেখো।', 'Notification setup failed. Check your internet connection.'],
+    'Server theke response paoa jay ni. Internet check koro.':
+      ['সার্ভার থেকে রেসপন্স পাওয়া যায়নি। ইন্টারনেট দেখো।', 'No response from the server. Check your internet connection.'],
+    'Ei user ke block kora ache. Unblock korle chat kora jabe.':
+      ['এই ব্যবহারকারী ব্লক করা আছে। আনব্লক করলে আবার চ্যাট করা যাবে।', 'This user is blocked. Unblock to chat again.'],
+    'Ekhon kono status nai': ['এখন কোনো স্ট্যাটাস নেই', 'No status updates right now'],
+    'My status (24 h)': ['আমার স্ট্যাটাস (২৪ ঘণ্টা)', 'My status (24 h)'],
+    'My status': ['আমার স্ট্যাটাস', 'My status'],
+    'New status': ['নতুন স্ট্যাটাস', 'New status'],
+    'View / manage status': ['স্ট্যাটাস দেখো / পরিচালনা করো', 'View / manage status'],
+    'Ki bhabchho? (24 ghonta thakbe)': ['কী ভাবছো? (২৪ ঘণ্টা থাকবে)', "What's on your mind? (visible for 24 hours)"],
+    'Ke dekhte parbe (untick korle oi jon dekhte parbe na):':
+      ['কে দেখতে পারবে (টিক সরালে ওই ব্যক্তি দেখতে পাবেন না):', 'Who can see it (uncheck to hide from that person):'],
+    'Ekhono kono contact nei. Shudhu tumi dekhte parbe.':
+      ['এখনো কোনো কন্টাক্ট নেই। শুধু তুমিই দেখতে পারবে।', 'No contacts yet. Only you can see this.'],
+    'Kichu likho': ['কিছু লিখো', 'Write something'],
+    'Status upload hoyeche': ['স্ট্যাটাস আপলোড হয়েছে', 'Status posted'],
+    'Post': ['পোস্ট', 'Post'],
+    'Ei status delete korbe?': ['এই স্ট্যাটাস মুছবে?', 'Delete this status?'],
+    'Ekta theme bachai koro. Ei device-e save hobe.':
+      ['একটি থিম বেছে নাও। এই ডিভাইসে সেভ হবে।', 'Choose a theme. It will be saved on this device.'],
+    'Theme': ['থিম', 'Theme'],
+    'ER Purple': ['ER পার্পল', 'ER Purple'],
+    'Sweet Love': ['সুইট লাভ', 'Sweet Love'],
+    'Sunset': ['সানসেট', 'Sunset'],
+    'Mint Fresh': ['মিন্ট ফ্রেশ', 'Mint Fresh'],
+    'Ocean': ['ওশেন', 'Ocean'],
+    'Midnight': ['মিডনাইট', 'Midnight'],
+    'Data saver': ['ডেটা সেভার', 'Data saver'],
+    'On: photos load on tap': ['চালু: ট্যাপ করলে ছবি লোড হবে', 'On: photos load on tap'],
+    'Your messages are encrypted with this passphrase. If you forget it, old messages cannot be opened on a new device. Do not share it; write it down somewhere safe.':
+      ['এই পাসফ্রেজ দিয়ে তোমার মেসেজ এনক্রিপ্ট হয়। ভুলে গেলে নতুন ডিভাইসে পুরনো মেসেজ খোলা যাবে না। কাউকে দিও না, কোথাও লিখে রাখো।',
+        'Your messages are encrypted with this passphrase. If you forget it, old messages cannot be opened on a new device. Do not share it; write it down somewhere safe.'],
+    'Notun passphrase (5+ character)': ['নতুন পাসফ্রেজ (৫+ অক্ষর)', 'New passphrase (5+ characters)'],
+    'PIN bhul. Abar chesta koro.': ['PIN ভুল। আবার চেষ্টা করো।', 'Wrong PIN. Try again.'],
+    'ER Moto load hote deri hocche': ['ER Moto লোড হতে দেরি হচ্ছে', 'ER Moto is taking a while to load'],
+    'Internet check kore abar chesta koro.': ['ইন্টারনেট দেখে আবার চেষ্টা করো।', 'Check your internet connection and try again.'],
+    'Abar chesta koro': ['আবার চেষ্টা করো', 'Try again'],
+    'App 8 second e load hoy ni. Ei text ta screenshot pathao. WebView: ':
+      ['অ্যাপ ৮ সেকেন্ডে লোড হয়নি। এই টেক্সটটির স্ক্রিনশট পাঠাও। WebView: ',
+        'The app did not load within 8 seconds. Please send a screenshot of this text. WebView: '],
+    'Default': ['ডিফল্ট', 'Default'],
+    'Mint': ['মিন্ট', 'Mint'],
+    'Sky': ['স্কাই', 'Sky'],
+    'Peach': ['পিচ', 'Peach'],
+    'Lavender': ['লাভেন্ডার', 'Lavender'],
+    'Slate': ['স্লেট', 'Slate'],
+    'Star': ['তারকাচিহ্নিত করো', 'Star'],
+    'Unstar': ['তারকাচিহ্নিত সরাও', 'Unstar'],
+    'Pin': ['পিন করো', 'Pin'],
+    'Unpin': ['আনপিন করো', 'Unpin'],
+    'Archive': ['আর্কাইভ করো', 'Archive'],
+    'Unarchive': ['আর্কাইভ থেকে বের করো', 'Unarchive'],
+    'Calls': ['কল', 'Calls'],
+    'New chat messages': ['নতুন চ্যাট মেসেজ', 'New chat messages'],
+    'Incoming calls': ['আসা কল', 'Incoming calls'],
+    'Notun passphrase': ['নতুন পাসফ্রেজ', 'New passphrase'],
+    'ER Moto update': ['ER Moto আপডেট', 'ER Moto update'],
+    'JS error: ': ['জেএস ত্রুটি: ', 'JS error: '],
+    'Promise error: ': ['প্রমিস ত্রুটি: ', 'Promise error: '],
+    'Download APK': ['APK ডাউনলোড', 'Download APK'],
+    'Chat, group, voice ও video call. Ekta app-e shob. Encrypted message.':
+      ['চ্যাট, গ্রুপ, ভয়েস ও ভিডিও কল। একটা অ্যাপেই সব। এনক্রিপ্টেড মেসেজ।', 'Chat, groups, voice and video calls. Everything in one app. Encrypted messages.'],
+    'Full version. Notun phone (Android 7 ba upore) er jonno bhalo.':
+      ['ফুল ভার্সন। নতুন ফোন (অ্যান্ড্রয়েড ৭ বা তার উপরের) জন্য ভালো।', 'Full version. Recommended for newer phones (Android 7 and up).'],
+    'Version load hochche...': ['ভার্সন লোড হচ্ছে...', 'Loading version...'],
+    'Purono / kom RAM phone (Android 4-7) er jonno. Feature ek, kintu app hoy halka ar smooth. ER Moto-r sathe ekshathe install kora jabe.':
+      ['পুরোনো / কম র‍্যাম ফোন (অ্যান্ড্রয়েড ৪–৭) এর জন্য। ফিচার একই, কিন্তু অ্যাপ হালকা ও স্মুথ। ER Moto-র সঙ্গে একসাথে ইনস্টল করা যাবে।', 'For older / low-RAM phones (Android 4–7). Same features, but a lighter, smoother app. Can be installed alongside ER Moto.'],
+    'Install korar niyom': ['ইনস্টল করার নিয়ম', 'How to install'],
+    'Download button-e tap koro, APK file download hobe.':
+      ['ডাউনলোড বাটনে ট্যাপ করো, APK ফাইল ডাউনলোড হবে।', 'Tap Download, and the APK file will download.'],
+    'File-ta khul. Ekbar "Unknown apps" / "Install unknown apps" allow koro (Settings-e).':
+      ['ফাইলটি খুলে। প্রথমবার "Unknown apps" / "Install unknown apps" অনুমতি দাও (Settings-এ)।', 'Open the file. The first time, allow "Unknown apps" / "Install unknown apps" in Settings.'],
+    'Install koro. Notun version ele app nijei popup dekhabe, tokhon notun APK download kore install koro.':
+      ['ইনস্টল করো। নতুন ভার্সন এলে অ্যাপ নিজে popup দেখাবে, তখন নতুন APK ডাউনলোড করে ইনস্টল করো।', 'Install it. When a new version arrives, the app will show a popup; download and install the new APK then.'],
+    'Ei app Google Play theke ashe na, tai Play Protect warning dekhale "Install anyway" koro.':
+      ['এই অ্যাপ Google Play থেকে আসে না, তাই Play Protect warning দেখালে "Install anyway" করো।', 'This app is not from Google Play. If Play Protect shows a warning, choose "Install anyway".'],
+    'Ekhon download nei': ['এখন ডাউনলোড নেই', 'Download unavailable right now'],
+    'Version {v}': ['ভার্সন {v}', 'Version {v}'],
+    'Version check kora jacche na': ['ভার্সন চেক করা যাচ্ছে না', 'Could not check the version'],
   };
 
   function t(key, vars) {
