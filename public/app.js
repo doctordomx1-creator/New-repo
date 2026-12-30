@@ -230,10 +230,10 @@
   // Turns an error from supabase-js into a friendly message.
   function fail(error) {
     const raw = (error && (error.message || error.error_description)) || '';
-    let msg = raw || T('Kichu ekta vul hoyeche');
+    let msg = raw || T('Something went wrong');
     if (/Invalid login credentials/i.test(raw)) msg = 'Username ba password bhul';
     else if (/already registered|already exists|Database error saving new user|duplicate key/i.test(raw)) msg = 'Ei username ta already ache, arekta din';
-    else if (/at least 6/i.test(raw)) msg = T('Password kompokhe 6 character hote hobe');
+    else if (/at least 6/i.test(raw)) msg = T('Password must be at least 6 characters');
     else if (/Failed to fetch|NetworkError|network/i.test(raw)) msg = 'Internet connection check koro';
     return new Error(msg);
   }
@@ -607,7 +607,10 @@
   function tickNode(m) {
     const t = Date.parse(m.createdAt);
     const seen = [...state.reads.entries()].some(([uid, ts]) => uid !== state.me.id && ts >= t);
-    return h('span', { class: 'ticks' + (seen ? ' seen' : ''), title: seen ? T('Dekha hoyeche') : T('Pathano hoyeche') }, seen ? '✓✓' : '✓');
+    const c = state.convos.find((x) => x.id === m.conversationId);
+    const delivered = !seen && !!c && c.type === 'direct' && state.online.has(c.otherUserId);
+    const cls = 'ticks' + (seen ? ' seen' : delivered ? ' delivered' : '');
+    return h('span', { class: cls, title: seen ? T('Seen') : delivered ? T('Delivered') : T('Sent') }, seen || delivered ? '✓✓' : '✓');
   }
 
   /* ----- passphrase change, recovery key, block ----- */
@@ -642,7 +645,7 @@
     return new Promise((resolve) => {
       const input = h('input', { name: 'recovery', autocomplete: 'off', autocapitalize: 'none', placeholder: 'abcdef-ghjkmn-...' });
       const form = h('form', { class: 'auth-form' },
-        h('h2', {}, T('Recovery key diye kholo')),
+        h('h2', {}, T('Unlock with recovery key')),
         h('p', { class: 'muted' }, T('Jeta kagoje likhe rakhechile, seta dao. Passphrase er bodole eta diye account kholo.')),
         labelled(T('Recovery key'), input),
         error ? h('div', { class: 'error' }, error) : null,
@@ -670,7 +673,7 @@
     let pk = null;
     for (;;) {
       try { pk = await EC.unwrapPkcs8(normPhrase(phrase), row.rec_enc, row.rec_salt); break; }
-      catch { phrase = await askRecovery(T('Recovery key bhul. Abar chesta koro.')); }
+      catch { phrase = await askRecovery(T('Wrong recovery key. Try again.')); }
     }
     const pin = await askPin('setup', T('Notun passphrase set koro'));
     const w = await EC.wrapPkcs8(pin, pk);
@@ -703,7 +706,7 @@
         openModal(T('Recovery key'), [
           h('p', {}, T('Ei key ta kagoje likhe rakho. Passphrase bhule gele ei key diye account kholbe. Kauke dibe na.')),
           h('div', { class: 'recovery-code' }, phrase),
-        ], [h('button', { class: 'btn primary', onclick: () => { closeModal(); toast(T('Recovery key save hoyeche')); } }, T('Ami likhe rakhlam'))]);
+        ], [h('button', { class: 'btn primary', onclick: () => { closeModal(); toast(T('Recovery key saved')); } }, T('I have written it down'))]);
       } catch (e) { toast(e.message); }
     };
 
@@ -722,7 +725,7 @@
       labelled(T('Passphrase (confirm)'), recIn),
       h('button', { class: 'btn wide', onclick: makeRec }, T('Recovery key toiri / notun koro')),
       h('h3', {}, T('Blocked users')),
-      ...(blockedRows.length ? blockedRows : [h('div', { class: 'muted' }, T('Kauke block kora nai'))]),
+      ...(blockedRows.length ? blockedRows : [h('div', { class: 'muted' }, T('No one is blocked'))]),
     ], []);
   }
 
@@ -732,7 +735,7 @@
     if (error) return toast(fail(error).message);
     state.blocked.add(id);
     closeModal();
-    toast(T('Block kora hoyeche'));
+    toast(T('Blocked'));
   }
 
   async function unblockUser(id) {
@@ -761,14 +764,14 @@
       const setup = mode === 'setup';
       const input = h('input', { name: 'pin', type: 'password', maxlength: 64, autocomplete: 'off', placeholder: '5+ character', required: true });
       const form = h('form', { class: 'auth-form' },
-        h('h2', {}, setup ? 'Secret passphrase set koro' : 'Passphrase diye message unlock koro'),
+        h('h2', {}, setup ? 'Set a secret passphrase' : 'Passphrase diye message unlock koro'),
         h('p', { class: 'muted' }, setup
           ? 'Ei passphrase diye tomar message encrypted hobe. Bhule gele notun device e purono message kholbe na.'
           : 'Ei device e tomar chat key nai. Account er passphrase din.'),
         labelled(setup ? 'Notun passphrase (5+ character)' : 'Passphrase', input),
         error ? h('div', { class: 'error' }, error) : null,
-        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Passphrase save koro' : 'Unlock'),
-        !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, T('Recovery key diye kholo')) : null,
+        h('button', { class: 'btn primary wide', type: 'submit' }, setup ? 'Save passphrase' : 'Unlock'),
+        !setup ? h('button', { class: 'btn ghost wide', type: 'button', onclick: () => resolve(null) }, T('Unlock with recovery key')) : null,
         h('button', {
           class: 'btn ghost wide', type: 'button',
           onclick: async () => {
@@ -804,7 +807,7 @@
             id = await EC.restoreIdentity(pin, row.enc_privkey, row.pin_salt);
             break;
           } catch {
-            pin = await askPin('restore', T('Passphrase bhul. Abar chesta koro.'));
+            pin = await askPin('restore', T('Wrong passphrase. Try again.'));
           }
         }
         await EC.local.set('identity', uid, id);
@@ -917,7 +920,7 @@
       h('div', { class: 'side-actions' },
         notifButton(),
         h('button', { class: 'icon-btn', title: 'App settings', 'aria-label': 'App settings', onclick: safeRun(openSettingsModal) }, icon('settings', 20)),
-        h('button', { class: 'icon-btn', title: T('Group toiri koro'), onclick: openGroupModal }, '＋'),
+        h('button', { class: 'icon-btn', title: T('Create group'), onclick: openGroupModal }, '＋'),
         h('button', { class: 'me-btn-round', title: T('Amar profile'), onclick: safeRun(openProfileModal) },
           avatarEl({ name: state.me.displayName, avatar: state.me.avatar, seed: state.me.id }, 36)))));
     const side = $('#sidebar');
@@ -975,12 +978,12 @@
 
   // Returns DOM nodes for the chat list preview. User text is never translated.
   function previewNodes(last, c) {
-    if (!last) return [T('Message nai')];
+    if (!last) return [T('No messages')];
     const mine = last.senderId === state.me.id;
     const who = [];
     if (mine) who.push(T('Tumi: '));
     else if (c.type === 'group') who.push(U(last.senderName + ': '));
-    if (last.deleted) return [...who, T('Message delete kora hoyeche')];
+    if (last.deleted) return [...who, T('Message deleted')];
     if (last.kind === 'image') return [...who, T('📷 Photo'), last.body ? U(' ' + last.body) : null];
     if (last.kind === 'audio') return [...who, T('🎤 Voice message')];
     if (last.kind === 'video') return [...who, T('🎥 Video'), last.body ? U(' ' + last.body) : null];
@@ -1099,7 +1102,7 @@
     const now = Date.now();
     if (now - homeBackAt < 2000) return; // second back: let the phone leave the app
     homeBackAt = now;
-    toast(T('Abar back chaple app bondho hobe'));
+    toast(T('Press back again to leave the app'));
     history.pushState({ er: 'base' }, '');
   });
 
@@ -1147,7 +1150,7 @@
         logoImg('big'),
         h('h2', {}, T('Welcome, '), U(state.me.displayName), '!'),
         h('p', {}, 'Kono chat select koro, othoba search kore notun bondhu khuje message pathao.'),
-        h('button', { class: 'btn primary', onclick: openGroupModal }, T('Group toiri koro'))));
+        h('button', { class: 'btn primary', onclick: openGroupModal }, T('Create group'))));
       return;
     }
 
@@ -1221,7 +1224,7 @@
     const items = [
       h('button', { class: 'back-btn', title: 'Back', 'aria-label': 'Back', onclick: closeChat }, icon('back', 22)),
       h('button', {
-        class: 'head-avatar', type: 'button', title: T('Profile dekho'),
+        class: 'head-avatar', type: 'button', title: T('View profile'),
         onclick: () => (c.type === 'direct' ? openUserProfile(c.otherUserId) : openGroupInfo(c)),
       }, avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 42)),
       h('div', {
@@ -1261,40 +1264,6 @@
     localStorage.setItem('ermoto_starred:' + state.me.id, JSON.stringify(state.starred));
     renderMessageList();
   }
-  // Starred messages of one chat (this device only).
-  function openStarred(c) {
-    const list = state.messages
-      .filter((m) => m.conversationId === c.id && state.starred[m.id] && !m.deleted)
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    const body = list.length
-      ? list.map((m) => h('div', { class: 'star-item' },
-          h('b', {}, U(m.senderId === state.me.id ? (state.me.displayName || 'Me') : (m.senderName || '?'))),
-          h('div', { class: 'text' }, U(m.kind === 'text' ? (m.body || '') : '[' + (m.kind || 'media') + ']')),
-          h('small', { class: 'muted' }, fmtTime(m.createdAt))))
-      : [h('div', { class: 'muted' }, T('Ekhono kono starred message nei'))];
-    openModal('Starred messages', body, [h('button', { class: 'btn ghost', onclick: closeModal }, T('Close'))]);
-  }
-
-  // Export the messages loaded on this device as a plain text file (media is not included).
-  function exportChat(c) {
-    const lines = state.messages
-      .filter((m) => m.conversationId === c.id)
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-      .map((m) => {
-        const who = m.senderId === state.me.id ? (state.me.displayName || 'Me') : (m.senderName || '?');
-        const text = m.deleted ? '[deleted]' : m.locked ? '[locked]' : m.kind === 'text' ? (m.body || '') : '[' + (m.kind || 'media') + ']' + (m.body ? ' ' + m.body : '');
-        return '[' + new Date(m.createdAt).toLocaleString() + '] ' + who + ': ' + text;
-      });
-    if (!lines.length) return toast(T('Export korar moto kono message nei'));
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = (c.title || 'chat').replace(/[^\w\- ]+/g, '').trim().slice(0, 40) + '.txt';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  }
-
   // Chat wallpapers: soft gradients, chosen per chat and saved on this device.
   const WALLPAPERS = {
     default: { name: 'Default', css: '' },
@@ -1351,7 +1320,7 @@
   }
 
   function contentNode(m) {
-    if (m.deleted) return h('div', { class: 'text' }, T('Ei message ta delete kora hoyeche'));
+    if (m.deleted) return h('div', { class: 'text' }, T('This message was deleted'));
     if (m.kind === 'file') {
       const name = m.fileName || T('File');
       return h('div', { class: 'file-wrap' },
@@ -1359,7 +1328,7 @@
           h('div', { class: 'file-ic' }, '📄'),
           h('div', { class: 'file-meta' }, h('b', {}, U(name)), h('small', {}, fmtBytes(m.fileSize))),
           m.attachment
-            ? h('a', { class: 'file-dl', href: m.attachment, download: name, target: '_blank', rel: 'noopener', title: T('Download') }, '↓')
+            ? h('button', { class: 'file-dl', type: 'button', title: T('Download'), onclick: () => downloadMedia(m) }, '↓')
             : h('span', { class: 'file-dl muted' }, '…')),
         m.body ? h('div', { class: 'text' }, U(m.body)) : null);
     }
@@ -1368,7 +1337,7 @@
       if (dataSaverOn() && !state.loadedMedia.has(m.id)) {
         return h('div', { class: 'media' },
           h('button', { class: 'btn ghost data-saver-btn', type: 'button', onclick: () => { state.loadedMedia.add(m.id); renderMessageList(); } },
-            '🖼 ' + T('Photo dekho')),
+            '🖼 ' + T('View photo')),
           m.body ? h('div', { class: 'text' }, U(m.body)) : null);
       }
       return h('div', { class: 'media' },
@@ -1385,7 +1354,7 @@
       if (m.pendingMedia) {
         return h('div', { class: 'media' },
           h('button', { class: 'btn ghost', type: 'button', onclick: () => loadVideo(m) },
-            T('▶ Video dekho') + (m.duration ? ' (' + fmtDur(m.duration) + ')' : '')),
+            T('▶ Watch video') + (m.duration ? ' (' + fmtDur(m.duration) + ')' : '')),
           m.body ? h('div', { class: 'text' }, U(m.body)) : null);
       }
       return h('div', { class: 'text' }, U(m.body || T('Video load hocche na')));
@@ -1576,13 +1545,20 @@
     setTimeout(() => box.focus(), 50);
   }
 
-  function downloadMedia(m) {
-    const a = document.createElement('a');
-    a.href = m.attachment;
-    a.download = m.fileName || (m.kind + '-' + m.id + (m.kind === 'image' ? '.jpg' : ''));
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+  async function downloadMedia(m) {
+    const name = m.fileName || (m.kind + '-' + m.id + (m.kind === 'image' ? '.jpg' : ''));
+    try {
+      const res = await fetch(m.attachment);
+      if (!res.ok) throw new Error('download');
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 4000);
+      toast(T('Download started'));
+    } catch (e) { toast(T('Download failed. Try again.')); }
   }
 
   function startSelect(id) {
@@ -1605,7 +1581,7 @@
 
   async function deleteSelected() {
     const mine = state.messages.filter((m) => state.selected.has(m.id) && m.senderId === state.me.id && !m.deleted);
-    if (!mine.length) return toast(T('Shudhu nijer message delete kora jay'));
+    if (!mine.length) return toast(T('You can only delete your own messages'));
     if (!confirm(T('{n}ta message delete korbe?', { n: mine.length }))) return;
     for (const m of mine) {
       const { data, error } = await sb.rpc('delete_message', { mid: m.id });
@@ -1624,14 +1600,14 @@
         avatarEl({ name: c.title, avatar: c.avatar, seed: c.type === 'direct' ? c.otherUserId : c.id }, 40),
         h('div', { class: 'convo-text' }, h('b', { class: 'name' }, U(c.title)))));
     openModal('Forward to', [
-      skipped ? h('p', { class: 'muted' }, T('Ei message forward kora jabe na (video ekhono load hoy ni).')) : null,
+      skipped ? h('p', { class: 'muted' }, T('This message cannot be forwarded (video not loaded yet).')) : null,
       ...rows,
     ], [h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel'))]);
   }
 
   async function forwardTo(cid, texts) {
     closeModal();
-    if (!texts.length) return toast(T('Forward korar moto text message nei'));
+    if (!texts.length) return toast(T('No text messages to forward'));
     try {
       for (const m of texts) {
         if (m.kind === 'text') { await sendPayload(cid, { kind: 'text', body: m.body }); continue; }
@@ -1641,7 +1617,7 @@
         const bytes = await blob.arrayBuffer();
         await sendPayload(cid, { kind: m.kind, body: m.body || '', media: bytes, mime: blob.type || null, duration: m.duration || null, name: m.fileName || null });
       }
-      toast(T('Forward hoyeche'));
+      toast(T('Forwarded'));
       if (cid === state.activeId) await loadMessages(cid, true);
     } catch (e) { showErr(e); }
     if (state.selectMode) endSelect();
@@ -1760,7 +1736,7 @@
       .single();
     if (error) {
       if (path) sb.storage.from(BUCKET).remove([path]).catch(() => {});
-      throw /row-level/i.test(error.message || '') ? new Error(T('Ei chat e message pathano jacche na')) : fail(error);
+      throw /row-level/i.test(error.message || '') ? new Error(T('You cannot send messages in this chat')) : fail(error);
     }
     if (reply) { state.replyTo = null; renderReplyBar(); }
     if (kind !== 'call') pushNotify(cid, 'message');
@@ -1772,14 +1748,12 @@
     const body = [
       h('p', { class: 'muted' }, U(c.title)),
       h('p', { class: 'muted' }, isGroup
-        ? T('Group theke bairo hoye jabe. Ei device er chat data o mucha hobe.')
-        : T('Ei chat ei device theke mucha hobe. Notun message ashle abar dekhabe.')),
+        ? T('You will leave the group. Chat data on this device will also be deleted.')
+        : T('This chat will be removed from this device. It will show again when a new message arrives.')),
     ];
     const foot = [
       h('button', { class: 'btn ghost', onclick: closeModal }, T('Cancel')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); openWallpaperPicker(c); } }, T('Wallpaper')),
-      h('button', { class: 'btn ghost', onclick: () => { closeModal(); openStarred(c); } }, T('Starred')),
-      h('button', { class: 'btn ghost', onclick: () => { closeModal(); exportChat(c); } }, T('Export chat')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); togglePin(c.id); } }, T(state.pinnedChats[c.id] ? 'Unpin' : 'Pin')),
       h('button', { class: 'btn ghost', onclick: () => { closeModal(); toggleArchive(c.id); } }, T(isArchived(c) ? 'Unarchive' : 'Archive')),
       isGroup
@@ -1795,7 +1769,7 @@
     localStorage.setItem('ermoto_hidden_chats:' + state.me.id, JSON.stringify(state.hiddenChats));
     if (state.activeId === cid) closeChat();
     refreshSide();
-    toast(T('Chat mucha hoyeche'));
+    toast(T('Chat deleted'));
   }
   function isArchived(c) { return !!state.archived[c.id]; }
   function togglePin(cid) {
@@ -1825,7 +1799,7 @@
       chatKeys.delete(cid);
       state.convos = state.convos.filter((x) => x.id !== cid);
       closeChat();
-      toast(T('Group delete hoyeche'));
+      toast(T('Group deleted'));
     }, (e) => toast(e.message));
   }
 
@@ -1961,7 +1935,7 @@
 
   async function startRecording(cid) {
     if (state.rec) return;
-    if (!navigator.mediaDevices || !window.MediaRecorder) return toast(T('Ei browser e voice record support nai'));
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast(T('Voice recording is not supported in this browser'));
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -2253,7 +2227,7 @@
   // Image helpers: return a Blob (JPEG)
   function loadImage(file) {
     return new Promise((resolve, reject) => {
-      if (!file.type.startsWith('image/')) return reject(new Error(T('Shudhu image file select koro')));
+      if (!file.type.startsWith('image/')) return reject(new Error(T('Please select an image file')));
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
@@ -2336,7 +2310,7 @@
         ? myStatuses.map((x) => h('div', { class: 'pf-status-item' },
             h('div', { class: 'status-text' }, U(x.text)),
             h('small', { class: 'muted' }, fmtTime(x.createdAt))))
-        : h('small', { class: 'muted' }, T('Ekhon kono status nai')),
+        : h('small', { class: 'muted' }, T('No status right now')),
       h('button', { type: 'button', class: 'pill', style: 'margin-top:10px', onclick: () => { closeModal(); (myStatuses.length ? openStatusViewer(me.id) : openStatusComposer()); } },
         T(myStatuses.length ? 'View / manage status' : 'New status')));
 
@@ -2451,8 +2425,8 @@
     });
     openModal('New status', [
       ta,
-      h('p', { class: 'muted' }, T('Ke dekhte parbe (untick korle oi jon dekhte parbe na):')),
-      ...(boxes.length ? boxes : [h('p', { class: 'muted' }, T('Ekhono kono contact nei. Shudhu tumi dekhte parbe.'))]),
+      h('p', { class: 'muted' }, T('Who can see it (untick to hide from someone):')),
+      ...(boxes.length ? boxes : [h('p', { class: 'muted' }, T('No contacts yet. Only you can see it.'))]),
     ], [
       h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, T('Cancel')),
       h('button', { class: 'btn primary', type: 'button', onclick: async () => {
@@ -2460,7 +2434,7 @@
         if (!text) return toast(T('Kichu likho'));
         const aud = boxes.length ? Array.from(document.querySelectorAll('input[data-uid]')).filter((x) => x.checked).map((x) => x.getAttribute('data-uid')) : [];
         closeModal();
-        try { await postStatus(text, aud); toast(T('Status upload hoyeche')); } catch (e) { showErr(e); }
+        try { await postStatus(text, aud); toast(T('Status uploaded')); } catch (e) { showErr(e); }
       } }, T('Post')),
     ]);
   }
@@ -2483,7 +2457,7 @@
   }
 
   async function deleteStatus(id) {
-    if (!confirm(T('Ei status delete korbe?'))) return;
+    if (!confirm(T('Delete this status?'))) return;
     const { error } = await sb.from('statuses').delete().eq('id', id);
     if (error) return showErr(fail(error));
     closeModal();
@@ -2513,7 +2487,7 @@
       class: 'theme-card t-' + t.id + (cur === t.id ? ' on' : ''),
       onclick: () => { localStorage.setItem('ermoto_theme', t.id); applyTheme(); closeModal(); openSettingsModal(); },
     }, h('span', { class: 'theme-swatch' }), h('b', {}, T(t.label))));
-    openModal('Theme', [h('p', { class: 'muted' }, T('Ekta theme bachai koro. Ei device-e save hobe.')), h('div', { class: 'theme-grid' }, ...cards)],
+    openModal('Theme', [h('p', { class: 'muted' }, T('Choose a theme. It is saved on this device.')), h('div', { class: 'theme-grid' }, ...cards)],
       [h('button', { class: 'btn ghost', onclick: () => { closeModal(); openSettingsModal(); } }, T('Back'))]);
   }
 
@@ -2795,7 +2769,7 @@
           avatarEl({ name: user.displayName, avatar: user.avatar, seed: user.id }, 120),
           h('h2', {}, U(user.displayName)),
           h('div', { class: 'muted' }, '@' + user.username),
-          h('p', { class: 'bio' }, user.bio ? U(user.bio) : T('Bio nai')),
+          h('p', { class: 'bio' }, user.bio ? U(user.bio) : T('No bio')),
           h('small', { class: 'muted' }, T('Joined: {d}', { d: new Date(user.createdAt).toLocaleDateString() })),
           h('div', { class: 'status' }, state.online.has(user.id) ? '● Online' : '○ Offline')),
       ], user.id !== state.me.id
@@ -2811,7 +2785,7 @@
       ...c.members.map((m) => h('div', { class: 'member-row' },
         avatarEl({ name: m.displayName, avatar: m.avatar, seed: m.id }, 38),
         h('div', {},
-          h('b', {}, U(m.displayName), m.id === state.me.id ? T(' (tumi)') : null),
+          h('b', {}, U(m.displayName), m.id === state.me.id ? T(' (you)') : null),
           h('div', { class: 'muted' }, '@' + m.username)),
         h('span', { class: 'muted' }, state.online.has(m.id) ? '● online' : ''))),
     ]);
@@ -2881,7 +2855,7 @@
       labelled('Member', search),
       chips,
       results,
-    ], [h('button', { class: 'btn primary', onclick: create }, T('Group toiri koro'))]);
+    ], [h('button', { class: 'btn primary', onclick: create }, T('Create group'))]);
     runSearch();
   }
 
@@ -2981,7 +2955,7 @@
     });
   }
   function showUpdatePopup(v) {
-    openModal('Update ache', [
+    openModal('Update available', [
       h('p', {}, T('Notun version ready: {v}. Download kore install koro.', { v: v.version || String(v.build) })),
       h('p', { class: 'muted' }, T('Update na korle ei popup bar bar ashbe.')),
     ], [

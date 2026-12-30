@@ -97,7 +97,7 @@
     try {
       return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12) }, wrapKey, data.slice(12)));
     } catch {
-      throw new Error('Passphrase bhul. Abar chesta koro.');
+      throw new Error('Wrong passphrase. Try again.');
     }
   }
 
