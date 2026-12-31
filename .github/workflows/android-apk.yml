@@ -38,7 +38,8 @@ jobs:
 
   apk:
     needs: checks
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    # Only a manual run (workflow_dispatch) builds and publishes. Push/PR/daily runs do checks only.
+    if: github.event_name == 'workflow_dispatch'
     environment: release   # needs approval by the repo owner (set in GitHub > Settings > Environments)
     # variant full = normal ER Moto (com.ermoto.app); lite = ER Lite for old/low-end phones (com.ermoto.lite).
     # max-parallel 1 so the full release is created before the lite file is uploaded to it.
