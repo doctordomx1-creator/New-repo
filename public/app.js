@@ -18,6 +18,26 @@
     global: { fetch: safeFetch },
     realtime: { params: { apikey: cfg.SUPABASE_KEY } },
   });
+  /* Crash reports: send JS errors to the server (short, no chat content). At most 20 per session. */
+  let errorsSent = 0;
+  function reportError(msg, stack) {
+    if (errorsSent >= 20) return;
+    errorsSent++;
+    try {
+      sb.from('client_errors').insert({
+        user_id: state && state.me ? state.me.id : null,
+        build: typeof window.ER_BUILD === 'number' ? window.ER_BUILD : null,
+        message: String(msg || 'error').slice(0, 500),
+        stack: String(stack || '').slice(0, 4000),
+        url: String(location.pathname || '').slice(0, 200),
+        ua: String(navigator.userAgent || '').slice(0, 300),
+      }).then(function () {}, function () {});
+    } catch (e) { /* reporting must never break the app */ }
+  }
+  window.addEventListener('error', function (e) { reportError(e.message, e.error && e.error.stack); });
+  window.addEventListener('unhandledrejection', function (e) {
+    reportError(e.reason && (e.reason.message || e.reason), e.reason && e.reason.stack);
+  });
   const BUCKET = 'chat-media';
   const EC = window.ERCrypto;            // end-to-end encryption helpers (crypto.js)
   const T = (key, vars) => (window.ERi18n ? window.ERi18n.t(key, vars) : key);

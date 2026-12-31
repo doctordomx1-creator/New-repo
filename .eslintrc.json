@@ -1,0 +1,10 @@
+{
+  "root": true,
+  "env": { "browser": true, "es2021": true },
+  "parserOptions": { "ecmaVersion": 2021, "sourceType": "script" },
+  "rules": {
+    "no-undef": "error", "no-dupe-keys": "error", "no-unreachable": "error",
+    "no-redeclare": "error", "no-const-assign": "error", "no-self-assign": "error"
+  },
+  "globals": { "supabase": "readonly" }
+}
