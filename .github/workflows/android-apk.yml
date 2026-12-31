@@ -3,14 +3,43 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [arena/ccd3b54f-new-repo]
-    paths: ['public/**', 'capacitor.config.json', 'android/**', '.github/workflows/android-apk.yml']
+    branches: [arena/ccd3b54f-new-repo, arena/9c29d726-new-repo]
+    paths: ['public/**', 'capacitor.config.json', 'android/**', '.github/workflows/android-apk.yml', 'scripts/**']
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * *'   # daily checks at 09:00 Bangladesh time (no build or release)
 
 permissions:
   contents: write
 
 jobs:
+  # Automatic checks: run on every push, PR and daily. A failure stops the release below.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Lint the app code (undefined names, duplicate keys)
+        run: npx --yes eslint@8 --no-eslintrc -c .eslintrc.json public/app.js public/calls.js public/crypto.js public/i18n.js
+      - name: Syntax check of every script and the HTML inline scripts
+        run: |
+          for f in public/*.js; do node --check "$f"; done
+          node -e "const fs=require('fs');const h=fs.readFileSync('public/index.html','utf8');const re=/<script>([\s\S]*?)<\/script>/g;let m,i=0;while((m=re.exec(h))){fs.writeFileSync('/tmp/inline'+(i++)+'.js',m[1]);}"
+          for f in /tmp/inline*.js; do node --check "$f"; done
+      - name: Boot test (app must start and draw the login/chat screen)
+        run: |
+          npm i --no-save jsdom@24
+          node scripts/smoke.js
+
   apk:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    environment: release   # needs approval by the repo owner (set in GitHub > Settings > Environments)
     # variant full = normal ER Moto (com.ermoto.app); lite = ER Lite for old/low-end phones (com.ermoto.lite).
     # max-parallel 1 so the full release is created before the lite file is uploaded to it.
     strategy:
